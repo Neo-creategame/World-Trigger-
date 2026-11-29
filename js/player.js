@@ -626,11 +626,11 @@ export class Player {
       });
     } else if (id === 'senku') {
       this.swingSwordAnimation(3);
-      this.spawnSlashArc(7.5, 0x48bb78, 2.2);
+      this.spawnSlashArc(44, 0x48bb78, 2.2);
       this.addCameraShake(0.18, 0.14);
-      this.performMeleeHit(7.5, Math.round(dmg * 1.6), 0x48bb78, false, true, 0, 1.5, 'skill');
+      this.performMeleeHit(44, Math.round(dmg * 1.6), 0x48bb78, false, true, 0, 1.5, 'skill');
       this.fireProjectile(0, Math.round(dmg * 1.35), 0x48bb78, {
-        pierce: true, maxDist: 22, attackCategory: 'skill'
+        pierce: true, maxDist: 44, attackCategory: 'skill'
       });
     } else if (id === 'grasshopper') {
       // 連続跳躍回数に応じて上昇力を減衰（1回目:1.0倍 → 2回目:0.75倍 → 3回目:0.55倍）
