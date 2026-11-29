@@ -380,7 +380,6 @@ function openTrainingRoomModal() {
         startFourTeamRankBattle(mapId, rankTier);
       });
     }
-    }
 
     document.getElementById('tr-start-btn').onclick = () => {
       const mapId = document.getElementById('tr-map-select').value;
