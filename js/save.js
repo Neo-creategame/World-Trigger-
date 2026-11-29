@@ -24,6 +24,37 @@ export const TRIGGER_SLOTS = {
   opt3: null,        // 3キー
   exs: 'ibis'        // Zキー（EXS枠）
 };
+// 味方隊員（僚機2名）のカスタムデータ
+export const SQUAD_MEMBERS = [
+  {
+    id: 'ally_1',
+    name: '僚機1・ユーマモデル',
+    role: 'attacker', // 'attacker' | 'shooter' | 'sniper' | 'allrounder'
+    pts: 0,
+    trionPts: 0,
+    powerPts: 0,
+    slots: {
+      normal: 'kogetsu',
+      skillE: 'grasshopper',
+      skillQ: 'shield',
+      opt1: 'bagworm'
+    }
+  },
+  {
+    id: 'ally_2',
+    name: '僚機2・チカモデル',
+    role: 'sniper',
+    pts: 0,
+    trionPts: 0,
+    powerPts: 0,
+    slots: {
+      normal: 'egret',
+      skillE: 'bagworm',
+      skillQ: 'grasshopper',
+      opt1: 'shield'
+    }
+  }
+];
 
 export const state = {
   weapon: { ...TRIGGER_HOLDER_DEF },
@@ -47,6 +78,15 @@ export function maxTrion() {
 export function atkTotal() {
   return TRIGGER_HOLDER_DEF.baseAtk + PLAYER.powerPts * POWER_PER_PT + (PLAYER.bonusPower || 0);
 }
+// 味方隊員の個別最大トリオン量
+export function allyMaxTrion(member) {
+  return BASE_TRION + (member.trionPts || 0) * TRION_PER_PT;
+}
+
+// 味方隊員の個別トリオン出力
+export function allyAtkTotal(member) {
+  return TRIGGER_HOLDER_DEF.baseAtk + (member.powerPts || 0) * POWER_PER_PT;
+}
 
 export const spendPoints = (n) => {
   if (PLAYER.points < n) return false;
@@ -62,7 +102,11 @@ export function saveGame() {
       player: { ...PLAYER },
       exsGauge: state.exsGauge,
       triggerSlots: { ...TRIGGER_SLOTS },
-      ownedTriggers: { ...state.ownedTriggers }
+      ownedTriggers: { ...state.ownedTriggers },
+      squadMembers: SQUAD_MEMBERS.map((m) => ({
+        ...m,
+        slots: { ...m.slots }
+      }))
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(data));
     return true;
@@ -93,6 +137,16 @@ export function loadGame() {
         delete state.ownedTriggers.focused_shield;
       }
       if (!state.ownedTriggers.bagworm) state.ownedTriggers.bagworm = 1;
+    }
+    if (Array.isArray(data.squadMembers)) {
+      data.squadMembers.forEach((savedM, idx) => {
+        if (SQUAD_MEMBERS[idx]) {
+          Object.assign(SQUAD_MEMBERS[idx], savedM);
+          if (savedM.slots) {
+            SQUAD_MEMBERS[idx].slots = { ...SQUAD_MEMBERS[idx].slots, ...savedM.slots };
+          }
+        }
+      });
     }
     if (data.exsGauge != null) state.exsGauge = data.exsGauge;
     return true;
