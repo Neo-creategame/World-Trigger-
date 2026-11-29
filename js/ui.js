@@ -758,7 +758,8 @@ export class UIManager {
 
     // 周囲の壁
     ctx.fillStyle = '#718096';
-    for (const wall of this.world.walls) {
+    const nearbyMapWalls = this.world.queryNearbyWalls(pPos.x, pPos.z, 45);
+    for (const wall of nearbyMapWalls) {
       if (wall.userData.destructible) continue;
       const sx = cx + (wall.position.x - pPos.x) * scale;
       const sy = cy + (wall.position.z - pPos.z) * scale;
