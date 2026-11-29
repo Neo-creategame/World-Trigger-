@@ -1,6 +1,6 @@
 import { TRIGGER_LIST, expNeed } from './data.js';
 import {
-  state, SAVE, PLAYER, maxTrion, atkTotal, spendPoints, saveGame, TRIGGER_SLOTS
+  state, SAVE, PLAYER, maxTrion, atkTotal, spendPoints, saveGame, TRIGGER_SLOTS, SQUAD_MEMBERS, allyMaxTrion, allyAtkTotal
 } from './save.js';
 
 export class UIManager {
@@ -25,6 +25,8 @@ export class UIManager {
     this.minimapCtx = this.minimapCanvas ? this.minimapCanvas.getContext('2d') : null;
 
     this.bindEvents();
+    this.selectedAllyIndex = 0;
+    this.selectedAllyTriggerId = null;
   }
 
   bindEvents() {
@@ -102,6 +104,15 @@ export class UIManager {
     } else if (this.activeModal === 'base') {
       const titles = {
         trigger: '💠 トリガー開発室（ホルダー構成）',
+        gacha:   '🎰 技術開発室・トリガー支給',
+        supply:  '⚡ トリオン供給所'
+      };
+      this.modalTitle.textContent = titles[this.baseTab] || '🏢 ボーダー本部基地';
+      this.renderBaseScreen();
+    } else if (this.activeModal === 'base') {
+      const titles = {
+        trigger: '💠 トリガー開発室（ホルダー構成）',
+        squad:   '👥 部隊編成・僚機カスタマイズ（味方2名）',
         gacha:   '🎰 技術開発室・トリガー支給',
         supply:  '⚡ トリオン供給所'
       };
@@ -193,11 +204,13 @@ export class UIManager {
     if (this.baseTab === 'trigger') contentHtml = this.renderTriggerTab();
     else if (this.baseTab === 'gacha') contentHtml = this.renderGachaTab();
     else if (this.baseTab === 'supply') contentHtml = this.renderSupplyTab();
+    else if (this.baseTab === 'supply') contentHtml = this.renderSupplyTab();
 
     this.modalBody.innerHTML = `
       <div class="town-header">
         <div class="tab-bar">
           <button class="tab-btn ${this.baseTab === 'trigger' ? 'active' : ''}" data-tab="trigger">💠 トリガー開発室</button>
+          <button class="tab-btn ${this.baseTab === 'squad' ? 'active' : ''}" data-tab="squad">👥 部隊編成(味方)</button>
           <button class="tab-btn ${this.baseTab === 'gacha' ? 'active' : ''}" data-tab="gacha">🎰 トリガー支給</button>
           <button class="tab-btn ${this.baseTab === 'supply' ? 'active' : ''}" data-tab="supply">⚡ トリオン供給所</button>
         </div>
@@ -300,6 +313,140 @@ export class UIManager {
       </div>
     `;
   }
+  renderSquadTab() {
+    const member = SQUAD_MEMBERS[this.selectedAllyIndex] || SQUAD_MEMBERS[0];
+    const mTrion = allyMaxTrion(member);
+    const mPower = allyAtkTotal(member);
+
+    const roleOptions = [
+      { id: 'attacker',   label: '攻撃手（アタッカー）' },
+      { id: 'shooter',    label: '射手（シューター）' },
+      { id: 'sniper',     label: '狙撃手（スナイパー）' },
+      { id: 'allrounder', label: '万能手（オールラウンダー）' }
+    ];
+
+    const slotDefs = [
+      { key: 'normal', label: 'メイントリガー（通常攻撃）' },
+      { key: 'skillE', label: 'サブトリガー1（主戦スキル）' },
+      { key: 'skillQ', label: 'サブトリガー2（牽制・防御）' },
+      { key: 'opt1',   label: 'オプショナル（機動・隠密）' }
+    ];
+
+    const ownedIds = Object.keys(state.ownedTriggers || {}).filter((id) => {
+      const tr = TRIGGER_LIST[id];
+      return tr && tr.slotType !== 'exs' && (state.ownedTriggers[id] || 0) > 0;
+    });
+    if (!this.selectedAllyTriggerId && ownedIds.length > 0) {
+      this.selectedAllyTriggerId = ownedIds[0];
+    }
+    const selTrig = TRIGGER_LIST[this.selectedAllyTriggerId];
+    const selLv = selTrig ? (state.ownedTriggers[selTrig.id] || 1) : 1;
+
+    return `
+      <div style="display:flex; gap:8px; margin-bottom:12px;">
+        ${SQUAD_MEMBERS.map((m, idx) => `
+          <button class="tab-btn ${this.selectedAllyIndex === idx ? 'active' : ''}" data-base="ally-tab" data-idx="${idx}">
+            隊員${idx + 2}：${m.name}（強化Pt: ${m.pts}）
+          </button>
+        `).join('')}
+      </div>
+
+      <div class="ui-grid-2">
+        <div class="ui-card">
+          <h3>👤 隊員${this.selectedAllyIndex + 2} カスタマイズ</h3>
+
+          <div style="margin-bottom:10px; display:flex; gap:6px; align-items:center;">
+            <span style="font-size:12px; color:#a0aec0;">隊員名:</span>
+            <input id="ally-name-input" type="text" value="${member.name}" maxlength="16"
+              style="flex:1; background:#131720; color:#fff; border:1px solid #4a5568; border-radius:4px; padding:4px 8px; font-size:12px;">
+            <button class="mini-btn primary" data-base="ally-rename">変更</button>
+          </div>
+
+          <div style="margin-bottom:10px; display:flex; gap:6px; align-items:center;">
+            <span style="font-size:12px; color:#a0aec0;">ポジション:</span>
+            <select id="ally-role-select"
+              style="flex:1; background:#131720; color:#00ffff; border:1px solid #4a5568; border-radius:4px; padding:4px 8px; font-size:12px;">
+              ${roleOptions.map((r) => `
+                <option value="${r.id}" ${member.role === r.id ? 'selected' : ''}>${r.label}</option>
+              `).join('')}
+            </select>
+          </div>
+
+          <div class="stat-lines" style="background:#131720; padding:8px; border-radius:6px; margin-bottom:10px;">
+            <div>残り強化ポイント: <b class="gold">${member.pts} Pt</b> <small class="muted">(隊員LvUPで連動獲得)</small></div>
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span>TRION容量: <b style="color:#00ffff;">${mTrion}</b> (Pt:${member.trionPts})</span>
+              <div>
+                ${member.pts > 0 ? `<button class="mini-btn primary" data-base="ally-add-trion">+1Pt (+25)</button>` : ''}
+                ${(member.trionPts + member.powerPts) > 0 ? `<button class="mini-btn" data-base="ally-reset-pts">振直</button>` : ''}
+              </div>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span>POWER出力: <b style="color:#ffd36a;">${mPower}</b> (Pt:${member.powerPts})</span>
+              <div>
+                ${member.pts > 0 ? `<button class="mini-btn primary" data-base="ally-add-power">+1Pt (+5)</button>` : ''}
+              </div>
+            </div>
+          </div>
+
+          <div class="shop-list">
+            ${slotDefs.map((sd) => {
+              const eqId = member.slots[sd.key];
+              const tr = eqId ? TRIGGER_LIST[eqId] : null;
+              const lv = tr ? (state.ownedTriggers[tr.id] || 1) : 0;
+              return `
+                <div class="shop-row">
+                  <div>
+                    <div style="font-size:11px; color:#a0aec0;">${sd.label}</div>
+                    <div style="font-size:12px; color:${tr ? '#00ffff' : '#718096'}; font-weight:bold;">
+                      ${tr ? `${tr.name} Lv.${lv}` : '未セット'}
+                    </div>
+                  </div>
+                  ${tr ? `<button class="mini-btn danger" data-base="ally-tr-clear" data-slot="${sd.key}">解除</button>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="ui-card">
+          <h3>🗄️ 支給済みトリガー一覧（クリックで選択）</h3>
+          <div class="pack-grid" style="grid-template-columns: repeat(3, 1fr);">
+            ${ownedIds.map((tid) => {
+              const tr = TRIGGER_LIST[tid];
+              const lv = state.ownedTriggers[tid] || 1;
+              const sel = this.selectedAllyTriggerId === tid ? 'selected' : '';
+              const badge = tr.slotType === 'normal' ? '通常' : 'スキル';
+              return `
+                <div class="pack-cell ${sel}" data-base="ally-tr-select" data-tid="${tid}">
+                  <b>${tr.name}</b>
+                  <small style="color:#ffd36a;">Lv.${lv} [${badge}]</small>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="detail-panel" style="margin-top:10px;">
+            ${!selTrig ? `<div class="muted">トリガーを選択してください</div>` : `
+              <div class="detail-text">
+                <b>${selTrig.name} Lv.${selLv}</b><br>
+                <span style="font-size:11px; color:#cbd5e0;">${selTrig.desc}</span>
+              </div>
+              <div class="detail-actions">
+                ${selTrig.slotType === 'normal' ? `
+                  <button class="act-btn primary" data-base="ally-tr-set" data-slot="normal">メイントリガーに装備</button>
+                ` : `
+                  <button class="mini-btn primary" data-base="ally-tr-set" data-slot="skillE">サブ1に装備</button>
+                  <button class="mini-btn primary" data-base="ally-tr-set" data-slot="skillQ">サブ2に装備</button>
+                  <button class="mini-btn primary" data-base="ally-tr-set" data-slot="opt1">オプショナルに装備</button>
+                `}
+              </div>
+            `}
+          </div>
+        </div>
+      </div>
+    `;
+  }
 
   renderGachaTab() {
     return `
@@ -363,12 +510,58 @@ export class UIManager {
           const cost = count === 5 ? 2200 : 500;
           if (!spendPoints(cost)) return this.onToast('功績ポイントが不足しています');
           this.runTriggerGacha(count);
+        } else if (act === 'ally-tab') {
+          this.selectedAllyIndex = Number(el.dataset.idx);
+        } else if (act === 'ally-rename') {
+          const inp = document.getElementById('ally-name-input');
+          const m = SQUAD_MEMBERS[this.selectedAllyIndex];
+          if (inp && m && inp.value.trim()) {
+            m.name = inp.value.trim();
+            this.onToast(`隊員名を「${m.name}」に変更しました`);
+          }
+        } else if (act === 'ally-add-trion') {
+          const m = SQUAD_MEMBERS[this.selectedAllyIndex];
+          if (m && m.pts > 0) { m.pts--; m.trionPts++; }
+        } else if (act === 'ally-add-power') {
+          const m = SQUAD_MEMBERS[this.selectedAllyIndex];
+          if (m && m.pts > 0) { m.pts--; m.powerPts++; }
+        } else if (act === 'ally-reset-pts') {
+          const m = SQUAD_MEMBERS[this.selectedAllyIndex];
+          if (m) {
+            m.pts += (m.trionPts + m.powerPts);
+            m.trionPts = 0;
+            m.powerPts = 0;
+            this.onToast('強化ポイントをリセットしました');
+          }
+        } else if (act === 'ally-tr-select') {
+          this.selectedAllyTriggerId = el.dataset.tid;
+        } else if (act === 'ally-tr-set') {
+          const m = SQUAD_MEMBERS[this.selectedAllyIndex];
+          const tr = TRIGGER_LIST[this.selectedAllyTriggerId];
+          if (m && tr) {
+            m.slots[el.dataset.slot] = tr.id;
+            this.onToast(`${m.name} に【${tr.name}】を装備しました`);
+          }
+        } else if (act === 'ally-tr-clear') {
+          const m = SQUAD_MEMBERS[this.selectedAllyIndex];
+          if (m) m.slots[el.dataset.slot] = null;
         }
 
         saveGame();
         this.render();
       });
     });
+    const roleSel = document.getElementById('ally-role-select');
+    if (roleSel) {
+      roleSel.addEventListener('change', () => {
+        const m = SQUAD_MEMBERS[this.selectedAllyIndex];
+        if (m) {
+          m.role = roleSel.value;
+          saveGame();
+          this.onToast(`${m.name} のポジションを変更しました`);
+        }
+      });
+    }
   }
 
   runTriggerGacha(count) {
@@ -590,19 +783,20 @@ export class UIManager {
     ctx.arc(px, py, 4.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // 敵反応（赤点）
-    // 敵反応（赤点：バッグワーム中は視線LOSまたはレーダー展開時のみ表示）
+    // 隊員反応（自軍＝シアン、敵3チーム＝赤・黄・紫、バッグワーム中は視線LOSまたはレーダー展開時のみ表示）
     const radarActive = this.player.radarUntil > performance.now();
+    const teamColors = ['#00ffff', '#ff3355', '#f59e0b', '#a855f7'];
     for (const e of this.enemyManager.enemies) {
-      const canDetect = radarActive || !e.bagwormActive || this.world.hasLineOfSight(pPos, e.root.position);
+      const isAlly = e.teamId === 0;
+      const canDetect = isAlly || radarActive || !e.bagwormActive || this.world.hasLineOfSight(pPos, e.root.position);
       if (!canDetect) continue;
 
       const ex = cx + (e.root.position.x - pPos.x) * scale;
       const ey = cy + (e.root.position.z - pPos.z) * scale;
       if (ex < 0 || ex > w || ey < 0 || ey > h) continue;
-      ctx.fillStyle = e.isBoss ? '#ff1144' : e.isRare ? '#ffd36a' : '#f56565';
+      ctx.fillStyle = teamColors[e.teamId ?? 1] || '#f56565';
       ctx.beginPath();
-      ctx.arc(ex, ey, e.isBoss ? 5 : 3, 0, Math.PI * 2);
+      ctx.arc(ex, ey, isAlly ? 4.2 : 3.8, 0, Math.PI * 2);
       ctx.fill();
     }
 
