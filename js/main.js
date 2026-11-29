@@ -107,6 +107,14 @@ uiManager = new UIManager(player, world, enemyManager, showToast);
 
 function enterFloor(floor) {
   currentFloor = floor;
+
+  // スペクテイター状態・表示・トリオンを確実にリセット
+  player.isSpectating = false;
+  player.spectateIndex = 0;
+  player.zoomLevel = 0;
+  if (player.model) player.model.visible = true;
+  player.trion = maxTrion();
+
   const layout = world.buildFloor(floor);
   player.root.position.copy(layout.playerStart);
   player.velocityY = 0;
