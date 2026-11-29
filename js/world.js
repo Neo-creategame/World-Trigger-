@@ -1498,19 +1498,21 @@ export class World {
     return { nearInteractable, enteredPortal };
   }
 
-  // ---- 高速視線判定（通過グリッドセルのみチェック） ----
   hasLineOfSight(posA, posB) {
-    const start = posA.clone().add(new THREE.Vector3(0, 1.3, 0));
-    const end = posB.clone().add(new THREE.Vector3(0, 1.3, 0));
-    const diff = end.clone().sub(start);
-    const dist = diff.length();
+    const startX = posA.x, startY = posA.y + 1.3, startZ = posA.z;
+    const dx = posB.x - startX;
+    const dy = (posB.y + 1.3) - startY;
+    const dz = posB.z - startZ;
+    const dist = Math.hypot(dx, dy, dz);
     if (dist < 0.5) return true;
 
-    const steps = Math.ceil(dist / 1.4);
+    const steps = Math.ceil(dist / 2.2); // 1.4m → 2.2m刻みで負荷軽減
     for (let i = 1; i < steps; i++) {
       const t = i / steps;
-      const pt = start.clone().addScaledVector(diff, t);
-      const nearby = this.queryNearbyWalls(pt.x, pt.z, 1.5);
+      const px = startX + dx * t;
+      const py = startY + dy * t;
+      const pz = startZ + dz * t;
+      const nearby = this.queryNearbyWalls(px, pz, 1.5);
       for (let j = 0; j < nearby.length; j++) {
         const wall = nearby[j];
         if (wall.material?.transparent) continue;
@@ -1518,9 +1520,9 @@ export class World {
         const hy = wall.userData.halfY || HALF;
         const hz = wall.userData.halfZ || HALF;
         if (
-          Math.abs(pt.x - wall.position.x) < hx &&
-          Math.abs(pt.y - wall.position.y) < hy &&
-          Math.abs(pt.z - wall.position.z) < hz
+          Math.abs(px - wall.position.x) < hx &&
+          Math.abs(py - wall.position.y) < hy &&
+          Math.abs(pz - wall.position.z) < hz
         ) {
           return false;
         }
@@ -1575,5 +1577,58 @@ export class World {
       }
     }
     return groundY;
+  }
+  // 原作ランク戦風：12人全員をマップ全域にランダム分散配置するための転送座標リスト生成
+  generateRandomTransferPoints(count = 12, mapId = 'industrial') {
+    const isLarge = mapId === 'industrial' || mapId === 'residential_a';
+    const limit = isLarge ? 96 : 80;
+    const points = [];
+
+    // 候補として各マップの屋上スナイパーポイントも混ぜる
+    const rooftopCandidates = mapId === 'industrial'
+      ? [new THREE.Vector3(-58, 19.5, -56), new THREE.Vector3(58, 19.5, 56), new THREE.Vector3(0, 13.0, 0)]
+      : mapId === 'residential_a'
+      ? [new THREE.Vector3(-64, 19.5, 54), new THREE.Vector3(64, 19.5, 54), new THREE.Vector3(64, 26.0, 88)]
+      : mapId === 'residential'
+      ? [new THREE.Vector3(-34, 9.2, -32), new THREE.Vector3(34, 9.2, -32)]
+      : [new THREE.Vector3(-48, 19.5, -48), new THREE.Vector3(48, 19.5, 48)];
+
+    let attempts = 0;
+    while (points.length < count && attempts < 600) {
+      attempts++;
+      let cand;
+      // 25%の確率で屋上転送ポイント候補を使用
+      if (rooftopCandidates.length > 0 && Math.random() < 0.25) {
+        const roof = rooftopCandidates[Math.floor(Math.random() * rooftopCandidates.length)];
+        cand = roof.clone().add(new THREE.Vector3((Math.random() - 0.5) * 8, 0, (Math.random() - 0.5) * 8));
+      } else {
+        const rx = (Math.random() * 2 - 1) * limit;
+        const rz = (Math.random() * 2 - 1) * limit;
+        // 建物の壁と重ならない地上座標のみ採用
+        if (this.isBlockedForEntity(rx, rz, 1.4, 0)) continue;
+        const gy = this.getGroundHeightAt(rx, rz, 0.5);
+        if (gy > 1.0) continue; // 変な段差の上を避ける
+        cand = new THREE.Vector3(rx, gy, rz);
+      }
+
+      // すでに選ばれた他の隊員から最低18m以上離れているかチェック
+      const tooClose = points.some((p) => Math.hypot(p.x - cand.x, p.z - cand.z) < 18.0);
+      if (!tooClose) {
+        points.push(cand);
+      }
+    }
+
+    // 万が一12個に満たない場合のフォールバック
+    while (points.length < count) {
+      const ang = (points.length / count) * Math.PI * 2;
+      points.push(new THREE.Vector3(Math.cos(ang) * (limit * 0.75), 0, Math.sin(ang) * (limit * 0.75)));
+    }
+
+    // シャッフルして返す
+    for (let i = points.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [points[i], points[j]] = [points[j], points[i]];
+    }
+    return points;
   }
 }
