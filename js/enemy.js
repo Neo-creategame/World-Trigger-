@@ -53,6 +53,83 @@ const RIVAL_ARCHETYPES = [
     aiReaction: 0.90
   }
 ];
+// 攻略済み最高階（SAVE.cleared）の半分（50%）相当の基準ステータスを算出
+function getHalfClearedBaseStats() {
+  const refFloor = Math.max(1, SAVE.cleared || 1);
+  const fullHp = 320 + (refFloor - 1) * 95;
+  const fullAtk = 24 + (refFloor - 1) * 5;
+  return {
+    baseHp: Math.max(80, Math.round(fullHp * 0.5)),
+    baseAtk: Math.max(8, Math.round(fullAtk * 0.5))
+  };
+}
+
+// プレイヤーと同じ六角形シールド（集中パネル＋広域10枚ドーム）を生成
+function createAgentShieldMeshes(root) {
+  // 1. 集中シールド（正面一点・完全防御用）
+  const focusedMesh = new THREE.Group();
+  const hexGeo = new THREE.CylinderGeometry(0.88, 0.88, 0.06, 6);
+  hexGeo.rotateX(Math.PI / 2);
+
+  const panelMesh = new THREE.Mesh(
+    hexGeo,
+    new THREE.MeshBasicMaterial({
+      color: 0x00ffff,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false
+    })
+  );
+  const frameMesh = new THREE.LineSegments(
+    new THREE.EdgesGeometry(hexGeo),
+    new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.95 })
+  );
+  focusedMesh.add(panelMesh);
+  focusedMesh.add(frameMesh);
+  focusedMesh.position.set(0, 1.25, 1.15); // AIは+Z方向が正面
+  focusedMesh.visible = false;
+  root.add(focusedMesh);
+
+  // 2. 広域シールド（全周囲10枚六角形タイル・ダメージ軽減用）
+  const wideMesh = new THREE.Group();
+  const tileGeo = new THREE.CylinderGeometry(0.62, 0.62, 0.05, 6);
+  tileGeo.rotateX(Math.PI / 2);
+  const tileMat = new THREE.MeshBasicMaterial({
+    color: 0x00ffff,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false
+  });
+  const tileEdgeGeo = new THREE.EdgesGeometry(tileGeo);
+  const tileEdgeMat = new THREE.LineBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.85
+  });
+
+  const radius = 1.28;
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2;
+    const tile = new THREE.Mesh(tileGeo, tileMat);
+    tile.add(new THREE.LineSegments(tileEdgeGeo, tileEdgeMat));
+    tile.position.set(Math.sin(ang) * radius, 0.0, Math.cos(ang) * radius);
+    tile.lookAt(0, 0, 0);
+    wideMesh.add(tile);
+  }
+  for (let i = 0; i < 4; i++) {
+    const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const tile = new THREE.Mesh(tileGeo, tileMat);
+    tile.add(new THREE.LineSegments(tileEdgeGeo, tileEdgeMat));
+    tile.position.set(Math.sin(ang) * (radius * 0.78), 0.78, Math.cos(ang) * (radius * 0.78));
+    tile.lookAt(0, 0, 0);
+    wideMesh.add(tile);
+  }
+  wideMesh.position.y = 1.1;
+  wideMesh.visible = false;
+  root.add(wideMesh);
+
+  return { focusedMesh, wideMesh };
+}
 
 export class EnemyManager {
   constructor(scene, camera, world, onToast, onDamagePopup) {
@@ -115,9 +192,9 @@ export class EnemyManager {
     const tierIdx = Math.min(arch.names.length - 1, Math.floor((floor - 1) / 4));
     const rivalName = `【Rank.${floor}】${arch.names[tierIdx]}`;
 
-    const baseTrion = 320 + (floor - 1) * 95;
-    const maxHp = Math.round(baseTrion * arch.trionMult);
-    const atk = Math.round((24 + (floor - 1) * 5) * arch.powerMult);
+    const { baseHp, baseAtk } = getHalfClearedBaseStats();
+    const maxHp = Math.round(baseHp * arch.trionMult);
+    const atk = Math.round(baseAtk * arch.powerMult);
 
     // スナイパーの場合は各マップの高所屋上からスタートさせる
     let spawnPos = rivalStart.clone();
@@ -213,11 +290,8 @@ export class EnemyManager {
       root.add(rifle);
     }
 
-    // AIシールド
-    const shieldBubble = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(1.3, 1),
-      new THREE.MeshBasicMaterial({ color: 0x00ffff, wireframe: true, transparent: true, opacity: 0.6 })
-    );
+    // AIシールド（プレイヤーと同一の集中＆広域シールド）
+    const { focusedMesh: focusedShieldMesh, wideMesh: wideShieldMesh } = createAgentShieldMeshes(root);
     shieldBubble.position.y = 1.1;
     shieldBubble.visible = false;
     root.add(shieldBubble);
@@ -253,7 +327,11 @@ export class EnemyManager {
       body,
       mat,
       swordPivot,
-      shieldBubble,
+      focusedShieldMesh,
+      wideShieldMesh,
+      shieldMode: 'focused', // 'focused'（集中・正面完全防御） | 'wide'（広域・全周囲45%軽減）
+      shieldUntil: 0,
+      cdShield: 0,
       laserLine,
       hpBg,
       hpFill,
@@ -306,12 +384,17 @@ export class EnemyManager {
     }
   }
 
-  activateAgentShield(agent, durationMs = 2400) {
+  activateAgentShield(agent, durationMs = 3800, preferredMode = null) {
     const now = performance.now();
-    agent.aiTrion = Math.max(0, agent.aiTrion - 10);
+    agent.aiTrion = Math.max(0, agent.aiTrion - 15);
     agent.shieldUntil = now + durationMs;
-    agent.cdShield = now + 5200;
-    agent.shieldBubble.visible = true;
+    agent.cdShield = now + 4500;
+    // 指定がなければ「狙撃・1対1は集中」「乱戦・包囲時は広域」を自動選択
+    if (preferredMode) {
+      agent.shieldMode = preferredMode;
+    } else {
+      agent.shieldMode = (this.isRankBattle && Math.random() < 0.45) ? 'wide' : 'focused';
+    }
   }
 
   useAgentGrasshopper(agent, targetPos, mode = 'approach') {
@@ -394,10 +477,27 @@ export class EnemyManager {
     let dmg = Math.round(rawDmg);
 
     if (now < enemy.shieldUntil) {
-      dmg = Math.max(1, Math.round(dmg * 0.30));
-      this.world.spawnHitSpark(enemy.root.position.clone().add(new THREE.Vector3(0, 1.2, 0)), 0x00ffff);
+      const attackerPos = opts.attackerPos || opts.playerPos || null;
+      if (enemy.shieldMode === 'focused' && attackerPos) {
+        // AIの正面ベクトル（+Z基準）
+        const yaw = enemy.root.rotation.y;
+        const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).normalize();
+        const toAttacker = attackerPos.clone().sub(enemy.root.position).setY(0).normalize();
+        if (forward.dot(toAttacker) > 0.45) {
+          const shieldPos = enemy.root.position.clone()
+            .add(new THREE.Vector3(0, 1.25, 0))
+            .addScaledVector(forward, 1.15);
+          this.world.spawnHitSpark(shieldPos, 0x00ffff, 14);
+          this.onDamagePopup(shieldPos, 'BLOCK', false);
+          return false; // 正面集中シールドで完全防御（0ダメージ）
+        }
+      } else {
+        // 広域シールド（全周囲ダメージ45%軽減）
+        dmg = Math.max(1, Math.round(dmg * 0.55));
+        this.world.spawnHitSpark(enemy.root.position.clone().add(new THREE.Vector3(0, 1.2, 0)), 0x00ffff);
+      }
     } else if (enemy.isRivalAgent && now >= enemy.cdShield && enemy.aiTrion >= 15 && Math.random() < enemy.aiReaction * 0.45) {
-      this.activateAgentShield(enemy, 2000);
+      this.activateAgentShield(enemy, 3800, 'focused');
     }
 
     enemy.hp = Math.max(0, enemy.hp - dmg);
@@ -531,9 +631,15 @@ export class EnemyManager {
     const aPos = agent.root.position;
     const myTeam = agent.teamId ?? 1;
 
-    agent.shieldBubble.visible = now < agent.shieldUntil;
-    if (agent.shieldBubble.visible) {
-      agent.shieldBubble.rotation.y += dt * 3.0;
+    const shieldActive = now < agent.shieldUntil;
+    if (agent.focusedShieldMesh) {
+      agent.focusedShieldMesh.visible = shieldActive && agent.shieldMode === 'focused';
+    }
+    if (agent.wideShieldMesh) {
+      agent.wideShieldMesh.visible = shieldActive && agent.shieldMode === 'wide';
+      if (agent.wideShieldMesh.visible) {
+        agent.wideShieldMesh.rotation.y += dt * 2.2;
+      }
     }
 
     agent.aiTrion = Math.min(agent.aiMaxTrion, agent.aiTrion + agent.aiMaxTrion * 0.015 * dt);
@@ -1070,10 +1176,11 @@ export class EnemyManager {
     };
 
     // 自軍（teamId: 0）の味方2名も個別ランダム座標へ転送
+    const { baseHp, baseAtk } = getHalfClearedBaseStats();
     SQUAD_MEMBERS.forEach((m) => {
       const arch = RIVAL_ARCHETYPES.find((a) => a.role === m.role) || RIVAL_ARCHETYPES[0];
-      const maxHp = allyMaxTrion(m);
-      const atk = Math.round(allyAtkTotal(m) * 0.65);
+      const maxHp = Math.max(allyMaxTrion(m), Math.round(baseHp * arch.trionMult));
+      const atk = Math.max(Math.round(allyAtkTotal(m) * 0.65), Math.round(baseAtk * arch.powerMult));
       const sp = takeNextSpawn();
 
       this.createRivalAgent({
@@ -1107,14 +1214,14 @@ export class EnemyManager {
       ['sniper', 'attacker', 'allrounder']
     ];
 
+    // 敵3チーム（計9名）
     for (let tId = 1; tId <= 3; tId++) {
       const roles = teamPresets[tId - 1];
       roles.forEach((role) => {
         const arch = RIVAL_ARCHETYPES.find((a) => a.role === role) || RIVAL_ARCHETYPES[0];
         const tierIdx = Math.min(arch.names.length - 1, Math.floor((rankTier - 1) / 4));
-        const baseTrion = 340 + (rankTier - 1) * 95;
-        const maxHp = Math.round(baseTrion * arch.trionMult);
-        const atk = Math.round((26 + (rankTier - 1) * 5) * arch.powerMult);
+        const maxHp = Math.round(baseHp * arch.trionMult);
+        const atk = Math.round(baseAtk * arch.powerMult);
         const sp = takeNextSpawn();
 
         this.createRivalAgent({
