@@ -277,9 +277,8 @@ export class EnemyManager {
     for (const agent of this.enemies) {
       if (!agent.isRivalAgent || agent.hp <= 0 || now < agent.stunUntil) continue;
       const dist = agent.root.position.distanceTo(playerPos);
-      const reactLimit = playerRef && playerRef.bagwormActive ? 14 : 32;
+      const reactLimit = (this.playerRef && this.playerRef.bagwormActive) ? 14 : 32;
       if (dist > reactLimit) continue;
-      if (dist > 32) continue;
 
       if (Math.random() < agent.aiReaction) {
         if (now >= agent.cdShield && agent.aiTrion >= 15) {
