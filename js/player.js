@@ -178,6 +178,11 @@ export class Player {
       this.bladeMesh.visible = true;
       this.bladeMat.emissive.setHex(0x38bdf8);
       this.bladeMesh.scale.set(2.2, 1.15, 1.6);
+    // syncTriggerVisual 内
+    } else if (normalId === 'scorpion') {
+      this.bladeMesh.visible = true;
+      this.bladeMat.emissive.setHex(0x00ffff);
+      this.bladeMesh.scale.set(0.65, 0.85, 0.7);
     } else {
       this.bladeMesh.visible = true;
       this.bladeMat.emissive.setHex(0x48bb78);
@@ -463,10 +468,15 @@ export class Player {
     if (id === 'egret') {
       if (this.bagwormActive) {
         this.toggleBagworm(true);
-        this.onToast('🧥 狙撃発砲によりバッグワームが自動解除された！');
+        this.onToast('🧥 狙撃発砲によりバッグワーム解除（位置露出）');
       }
-      // イーグレット：超長射程・超高速スナイパーライフル
       this.addCameraShake(0.14, 0.10);
+      const camDir = new THREE.Vector3();
+      this.camera.getWorldDirection(camDir);
+      const muzzle = this.root.position.clone().add(new THREE.Vector3(0, 1.45, 0));
+      this.world.spawnHitSpark(muzzle, 0xf8fafc, 8);
+      this.enemyManager.spawnSnipeTrail(muzzle, muzzle.clone().addScaledVector(camDir, 95));
+
       const zoomBonus = this.zoomLevel > 0 ? 1.25 : 1.0;
       this.fireProjectile(0, Math.round(dmg * 2.45 * zoomBonus), 0x00ffff, {
         projRadius: 0.16,
@@ -498,6 +508,11 @@ export class Player {
       this.spawnSlashArc(5.0, 0x38bdf8, 1.5);
       this.enemyManager.clearProjectilesInRadius(this.root.position, 4.5);
       this.performMeleeHit(5.0, Math.round(dmg * 1.15), 0x38bdf8, false, isThird, 0, 1.2, 'melee');
+      } else if (id === 'scorpion') {
+      this.swingSwordAnimation(this.comboStep);
+      const reach = isThird ? 3.8 : 3.2;
+      this.spawnSlashArc(reach, 0x00ffff, 0.85);
+      this.performMeleeHit(reach, Math.round(dmg * (isThird ? 1.15 : 0.78)), 0x00ffff, false, isThird, 0, 0, 'melee');
     } else {
       // 弧月
       this.swingSwordAnimation(this.comboStep);
@@ -623,6 +638,16 @@ export class Player {
             });
           }, i * 28);
         }
+      });
+    } else if (id === 'mantis') {
+      this.swingSwordAnimation(3);
+      this.spawnSlashArc(11.0, 0x00ffff, 0.6);
+      // 直進＋斜め内側に曲がる2本の刃を同時射出（遮蔽物の裏の敵を引っ掛ける）
+      this.fireProjectile(-0.18, Math.round(dmg * 1.25), 0x00ffff, {
+        pierce: true, homing: true, homingStrength: 0.22, speedOverride: 1.25, maxDist: 16, attackCategory: 'skill'
+      });
+      this.fireProjectile(0.18, Math.round(dmg * 1.25), 0x00ffff, {
+        pierce: true, homing: true, homingStrength: 0.22, speedOverride: 1.25, maxDist: 16, attackCategory: 'skill'
       });
     } else if (id === 'senku') {
       this.swingSwordAnimation(3);
@@ -1207,8 +1232,10 @@ export class Player {
       moveVec.copy(this.dodgeDir).multiplyScalar(0.42);
     } else {
       const dir = this.getInputMoveDirection();
+      const dir = this.getInputMoveDirection();
       if (dir.lengthSq() > 0) {
-        moveVec.copy(dir).multiplyScalar(BASE_MOVE_SPEED);
+        const spdMult = (TRIGGER_SLOTS.normal === 'scorpion') ? 1.18 : 1.0;
+        moveVec.copy(dir).multiplyScalar(BASE_MOVE_SPEED * spdMult);
         const targetAng = Math.atan2(-dir.x, -dir.z);
         const diff = Math.atan2(Math.sin(targetAng - this.model.rotation.y), Math.cos(targetAng - this.model.rotation.y));
         this.model.rotation.y += diff * 0.25;
