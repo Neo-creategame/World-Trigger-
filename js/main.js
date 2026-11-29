@@ -3,9 +3,9 @@ import { World } from './world.js';
 import { EnemyManager } from './enemy.js';
 import { Player } from './player.js';
 import { UIManager } from './ui.js';
-import { expNeed, EXS_GAUGE_MAX, TRIGGER_LIST } from './data.js';
+import { expNeed, EXS_GAUGE_MAX, TRIGGER_LIST, expNeed, } from './data.js';
 import {
-  state, SAVE, PLAYER, maxTrion, atkTotal, saveGame, TRIGGER_SLOTS
+  state, SAVE, PLAYER, maxTrion, atkTotal, saveGame, TRIGGER_SLOTS, SQUAD_MEMBERS,
 } from './save.js';
 
 const scene = new THREE.Scene();
@@ -334,6 +334,10 @@ function openTrainingRoomModal() {
         <h2 style="margin:0 0 8px; color:#38bdf8; font-size:20px;">🎯 ボーダー訓練室（模擬戦設定）</h2>
         <p style="margin:0 0 18px; font-size:13px; color:#94a3b8;">フィールド環境と対戦AI編成を選択して模擬戦を開始します。</p>
 
+        // モード選択UI内にボタンを追加
+        <button id="start-rank-battle-btn" class="act-btn primary" style="background:linear-gradient(90deg,#0284c7,#0ea5e9); margin-top:8px; width:100%;">
+          🏆 B級ランク戦 出撃（3人×4チーム・12人乱戦 / 5分）
+        </button>
         <label style="display:block; font-size:13px; margin-bottom:6px; color:#7dd3fc;">■ 模擬戦フィールド選択</label>
         <select id="tr-map-select" style="width:100%; padding:10px; margin-bottom:14px; background:#1e293b; color:#fff; border:1px solid #475569; border-radius:6px; font-size:14px;">
           <option value="industrial">🏭 工業地区（220m×220m・大型プラント＆高架パイプ・チーム戦向け）</option>
@@ -368,6 +372,18 @@ function openTrainingRoomModal() {
     document.getElementById('tr-cancel-btn').onclick = () => {
       modal.style.display = 'none';
     };
+    const rankBtn = document.getElementById('start-rank-battle-btn');
+    if (rankBtn) {
+      rankBtn.addEventListener('click', () => {
+        const mapSel = document.getElementById('train-map-select');
+        const tierSel = document.getElementById('train-tier-select');
+        const mapId = mapSel ? mapSel.value : 'industrial';
+        const rankTier = tierSel ? Number(tierSel.value) : 3;
+
+        ui.closeModal();
+        startFourTeamRankBattle(mapId, rankTier);
+      });
+    }
 
     document.getElementById('tr-start-btn').onclick = () => {
       const mapId = document.getElementById('tr-map-select').value;
@@ -392,6 +408,55 @@ function openTrainingRoomModal() {
 }
 
 window.addEventListener('open-training-room', openTrainingRoomModal);
+function startFourTeamRankBattle(mapId = 'industrial', rankTier = 3) {
+  // プレイヤー状態をリセット（観戦モード解除・モデル再表示・トリオン全快）
+  player.isSpectating = false;
+  player.spectateIndex = 0;
+  if (player.model) player.model.visible = true;
+  player.trion = maxTrion();
+
+  // マップ生成＆プレイヤー配置
+  const spawnData = world.buildMap(mapId);
+  const pStart = (spawnData && spawnData.playerStart) ? spawnData.playerStart : new THREE.Vector3(0, 0, 88);
+  player.root.position.copy(pStart);
+  player.vel.set(0, 0, 0);
+
+  // 4チーム（3人×4＝12人）スポーン
+  const eSpawns = (spawnData && spawnData.enemySpawns) ? spawnData.enemySpawns : [];
+  enemyManager.spawnFourTeamRankMatch(eSpawns, pStart, rankTier, (sortedTeams, isTimeUp) => {
+    // 試合終了時の報酬計算＆基地帰還セットアップ
+    const myTeam = sortedTeams.find((t) => t.id === 0) || { points: 0 };
+    const myRank = sortedTeams.findIndex((t) => t.id === 0) + 1;
+    const rankBonus = [800, 450, 250, 120][myRank - 1] || 120;
+    const rewardPts = rankBonus + myTeam.points * 150;
+    const rewardExp = 120 + myTeam.points * 60 + (myRank === 1 ? 150 : 0);
+
+    PLAYER.points += rewardPts;
+    PLAYER.exp += rewardExp;
+    while (PLAYER.exp >= expNeed(PLAYER.lv)) {
+      PLAYER.exp -= expNeed(PLAYER.lv);
+      PLAYER.lv++;
+      PLAYER.pts += 3;
+      SQUAD_MEMBERS.forEach((m) => { m.pts = (m.pts || 0) + 3; });
+    }
+    saveGame();
+
+    ui.onReturnBase = () => {
+      player.isSpectating = false;
+      if (player.model) player.model.visible = true;
+      player.trion = maxTrion();
+      enemyManager.clearAll();
+      world.buildBase();
+      player.root.position.set(0, 0, 14);
+    };
+
+    ui.showRankMatchResult(sortedTeams, isTimeUp, rewardPts, rewardExp);
+  });
+
+  if (document.body.requestPointerLock) {
+    document.body.requestPointerLock();
+  }
+}
 function animate() {
   requestAnimationFrame(animate);
 
@@ -412,6 +477,8 @@ function animate() {
     enemyManager.update(worldDt, player);
     player.update(dt);
   }
+  ui.updateHud();
+  ui.updateRankHud();
 
   updateHud(now);
   renderer.render(scene, camera);
