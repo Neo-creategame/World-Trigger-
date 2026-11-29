@@ -294,15 +294,6 @@ export class EnemyManager {
     const { focusedMesh: focusedShieldMesh, wideMesh: wideShieldMesh } = createAgentShieldMeshes(root);
     
 
-    // 狙撃レーザーサイト（予兆線）
-    const laserGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(0, 0, 1)
-    ]);
-    const laserMat = new THREE.LineBasicMaterial({ color: 0xff2244, transparent: true, opacity: 0.85 });
-    const laserLine = new THREE.Line(laserGeo, laserMat);
-    laserLine.visible = false;
-    this.scene.add(laserLine);
 
     // 頭上HPバー
     const hpBg = new THREE.Mesh(
@@ -318,6 +309,10 @@ export class EnemyManager {
     );
     hpFill.position.set(0, 2.35, 0.01);
     root.add(hpFill);
+    if (this.isRankBattle) {
+      hpBg.visible = false;
+      hpFill.visible = false;
+    }
 
     const agent = {
       ...cfg,
@@ -330,7 +325,6 @@ export class EnemyManager {
       shieldMode: 'focused', // 'focused'（集中・正面完全防御） | 'wide'（広域・全周囲45%軽減）
       shieldUntil: 0,
       cdShield: 0,
-      laserLine,
       hpBg,
       hpFill,
       hpBarWidth: 1.34,
@@ -384,6 +378,7 @@ export class EnemyManager {
 
   activateAgentShield(agent, durationMs = 3800, preferredMode = null) {
     const now = performance.now();
+    if (agent.bagwormActive) agent.bagwormActive = false; // 同時起動制限
     agent.aiTrion = Math.max(0, agent.aiTrion - 15);
     agent.shieldUntil = now + durationMs;
     agent.cdShield = now + 4500;
@@ -527,7 +522,6 @@ export class EnemyManager {
 
   killEnemy(enemy, killerInfo = {}) {
     const pos = enemy.root.position.clone();
-    if (enemy.laserLine) this.scene.remove(enemy.laserLine);
 
     const beam = new THREE.Mesh(
       new THREE.CylinderGeometry(0.85, 0.85, 32, 16),
@@ -643,8 +637,11 @@ export class EnemyManager {
     agent.aiTrion = Math.min(agent.aiMaxTrion, agent.aiTrion + agent.aiMaxTrion * 0.015 * dt);
 
     if (now < agent.stunUntil) {
-      if (agent.laserLine) agent.laserLine.visible = false;
       return;
+    }
+    // スナイパーのバッグワーム自動再装着（発砲後3.5秒経過かつトリオン漏出中でなければ再装着）
+    if (agent.role === 'sniper' && !agent.bagwormActive && (agent.hp / agent.maxHp) > 0.30 && now > (agent.snipeExposeUntil || 0)) {
+      agent.bagwormActive = true;
     }
 
     // 飛来弾を検知して自動シールド（プレイヤー弾＋他チーム弾の両方を検知）
@@ -681,23 +678,18 @@ export class EnemyManager {
     agent.root.rotation.y = Math.atan2(dirHoriz.x, dirHoriz.z);
 
     // 大技・狙撃の照準溜め中
+    // 大技・狙撃の照準溜め中
     if (agent.aiState === 'windup') {
       agent.windupTimer -= dt;
       agent.mat.emissiveIntensity = 0.85;
 
-      if (agent.pendingSkill === 'snipe' && agent.laserLine) {
-        agent.laserLine.visible = true;
-        const startPt = aPos.clone().add(new THREE.Vector3(0, 1.45, 0));
-        if (agent.windupTimer > 0.22) {
-          agent.lockedAimPos = targetPos.clone().add(new THREE.Vector3(0, 1.15, 0));
-        }
-        const endPt = agent.lockedAimPos || targetPos.clone().add(new THREE.Vector3(0, 1.15, 0));
-        agent.laserLine.geometry.setFromPoints([startPt, endPt]);
+      // レーザー線は出さず、裏側で静かに照準だけを合わせる
+      if (agent.pendingSkill === 'snipe' && agent.windupTimer > 0.22) {
+        agent.lockedAimPos = targetPos.clone().add(new THREE.Vector3(0, 1.15, 0));
       }
 
       if (agent.windupTimer <= 0) {
         agent.mat.emissiveIntensity = 0.15;
-        if (agent.laserLine) agent.laserLine.visible = false;
         agent.aiState = 'engage';
         this.executeAgentSubSkill(agent, targetPos, dirHoriz);
       }
@@ -705,8 +697,7 @@ export class EnemyManager {
       return;
     }
 
-    if (agent.laserLine) agent.laserLine.visible = false;
-
+    
     // 敵が見つからない（全敵バッグワーム隠密中など）の巡回・味方合流行動
     if (!targetInfo && !isAllyRegroup) {
       const patrolRight = new THREE.Vector3(-dirHoriz.z, 0, dirHoriz.x).multiplyScalar(agent.strafeSign);
@@ -896,9 +887,17 @@ export class EnemyManager {
     if (skill === 'snipe') {
       const origin = agent.root.position.clone().add(new THREE.Vector3(0, 1.45, 0));
       const targetPt = agent.lockedAimPos || pPos.clone().add(new THREE.Vector3(0, 1.15, 0));
-      const aimDir = targetPt.sub(origin).normalize();
-      // 超高速スナイパー弾（弾速 1.85 / 高威力 1.8倍）
-      this.fireAgentOrb(agent, origin, aimDir, 1.85, 1.8, { radius: 0.22, color: 0xff2244, life: 2.5 });
+      const aimDir = targetPt.clone().sub(origin).normalize();
+
+      // 狙撃発砲によるバッグワーム一時解除（2.0秒間レーダーに露出）
+      agent.bagwormActive = false;
+      agent.snipeExposeUntil = performance.now() + 2000;
+
+      // 発砲煙＆白い弾道トレイル（2.2秒間空間に残留）
+      this.world.spawnHitSpark(origin, 0xf8fafc, 10);
+      this.spawnSnipeTrail(origin, origin.clone().addScaledVector(aimDir, 85));
+
+      this.fireAgentOrb(agent, origin, aimDir, 2.2, 1.85, { radius: 0.20, color: 0xffffff, life: 2.5 });
     } else if (skill === 'senku') {
       this.swingAgentBlade(agent);
       const origin = agent.root.position.clone().add(new THREE.Vector3(0, 1.1, 0));
@@ -972,8 +971,19 @@ export class EnemyManager {
     const pPos = player.root.position;
 
     for (const enemy of [...this.enemies]) {
-      enemy.hpBg.lookAt(this.camera.position);
-      enemy.hpFill.lookAt(this.camera.position);
+      if (!this.isRankBattle) {
+        enemy.hpBg.lookAt(this.camera.position);
+        enemy.hpFill.lookAt(this.camera.position);
+      }
+
+      // AIのトリオン漏出（残HP 30%以下で毎秒2.5%減少＆バッグワーム無効化）
+      if (enemy.hp > 0 && enemy.hp / enemy.maxHp <= 0.30) {
+        enemy.hp = Math.max(1, enemy.hp - enemy.maxHp * 0.025 * dt);
+        enemy.bagwormActive = false;
+        if (Math.random() < 0.25) {
+          this.world.spawnHitSpark(enemy.root.position.clone().add(new THREE.Vector3(0, 1.0, 0)), enemy.color, 1);
+        }
+      }
 
       if (now < enemy.hitFlashUntil) {
         enemy.mat.emissive.setHex(0xffffff);
@@ -1341,4 +1351,12 @@ export class EnemyManager {
 
     return best || candidates[0];
   }
+  spawnSnipeTrail(startPos, endPos) {
+    const geo = new THREE.BufferGeometry().setFromPoints([startPos, endPos]);
+    const mat = new THREE.LineBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.85 });
+    const line = new THREE.Line(geo, mat);
+    this.scene.add(line);
+    this.fxMeshes.push({ mesh: line, life: 2.2, maxLife: 2.2 });
+  }
+  
 }
