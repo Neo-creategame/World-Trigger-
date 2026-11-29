@@ -367,6 +367,24 @@ function openTrainingRoomModal() {
           <option value="3" selected>B級上位相当（高機動・高精度）</option>
           <option value="6">A級精鋭相当（高耐久・高火力）</option>
         </select>
+        <div style="display:flex; gap:10px; margin-bottom:18px;">
+          <div style="flex:1;">
+            <label style="display:block; font-size:12px; margin-bottom:4px; color:#7dd3fc;">■ 時間帯</label>
+            <select id="tr-time-select" style="width:100%; padding:8px; background:#1e293b; color:#fff; border:1px solid #475569; border-radius:6px; font-size:13px;">
+              <option value="day" selected>☀️ 昼（標準視界）</option>
+              <option value="evening">🌇 夕方（西日）</option>
+              <option value="night">🌙 夜間（暗闇・索敵55%）</option>
+            </select>
+          </div>
+          <div style="flex:1;">
+            <label style="display:block; font-size:12px; margin-bottom:4px; color:#7dd3fc;">■ 天候</label>
+            <select id="tr-weather-select" style="width:100%; padding:8px; background:#1e293b; color:#fff; border:1px solid #475569; border-radius:6px; font-size:13px;">
+              <option value="clear" selected>🌤️ 晴れ</option>
+              <option value="fog">🌫️ 濃霧（索敵50%）</option>
+              <option value="rain">🌧️ 豪雨（雨粒・索敵72%）</option>
+            </select>
+          </div>
+        </div>
 
         <div style="display:flex; gap:10px; justify-content:flex-end;">
           <button id="tr-cancel-btn" style="padding:10px 16px; background:#334155; color:#e2e8f0; border:none; border-radius:6px; cursor:pointer;">閉じる</button>
@@ -385,7 +403,9 @@ function openTrainingRoomModal() {
         const mapId = document.getElementById('tr-map-select').value;
         const rankTier = parseInt(document.getElementById('tr-rank-select').value, 10) || 3;
         modal.style.display = 'none';
-        startFourTeamRankBattle(mapId, rankTier);
+        const timeOfDay = document.getElementById('tr-time-select')?.value || 'day';
+        const weather = document.getElementById('tr-weather-select')?.value || 'clear';
+        startFourTeamRankBattle(mapId, rankTier, timeOfDay, weather);
       });
     }
 
@@ -412,7 +432,8 @@ function openTrainingRoomModal() {
 }
 
 window.addEventListener('open-training-room', openTrainingRoomModal);
-function startFourTeamRankBattle(mapId = 'industrial', rankTier = 3) {
+
+function startFourTeamRankBattle(mapId = 'industrial', rankTier = 3, timeOfDay = 'day', weather = 'clear') {
   currentFloor = rankTier;
   player.isSpectating = false;
   player.spectateIndex = 0;
@@ -420,6 +441,7 @@ function startFourTeamRankBattle(mapId = 'industrial', rankTier = 3) {
   player.trion = maxTrion();
 
   const layout = world.buildFloor(rankTier, mapId);
+  world.applyEnvironment(timeOfDay, weather, { hemiLight, dirLight });
   // 全員バラバラのランダム転送座標12個を生成
   const randomSpawns = world.generateRandomTransferPoints(12, mapId);
 
