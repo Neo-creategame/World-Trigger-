@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { EXP_PER_KILL, expNeed, pointsFor, EXS_GAUGE_MAX } from './data.js';
-import { state, SAVE, PLAYER, saveGame } from './save.js';
+import { state, SAVE, PLAYER, saveGame, SQUAD_MEMBERS, allyMaxTrion, allyAtkTotal, } from './save.js';
 
 // ランク戦対戦相手（ボーダー隊員AIアーキタイプ）
 const RIVAL_ARCHETYPES = [
@@ -68,6 +68,14 @@ export class EnemyManager {
     this.activeBoss = null;
     this.enemyBeams = [];
     this.fxMeshes = [];
+    // 4チームランク戦モード用状態
+    this.isRankBattle = false;
+    this.rankTimeLeft = 300;
+    this.teams = [];
+    this.killFeed = [];
+    this.squadOrder = 'auto'; // 'auto'（自律） | 'regroup'（集合） | 'focus'（援護）
+    this.playerFocusTarget = null;
+    this.onRankMatchEnd = null;
   }
 
   clearAll() {
@@ -78,6 +86,11 @@ export class EnemyManager {
     this.enemies = [];
     this.activeBoss = null;
     this.clearAllProjectilesAndHazards();
+    this.isRankBattle = false;
+    this.rankTimeLeft = 300;
+    this.teams = [];
+    this.killFeed = [];
+    this.playerFocusTarget = null;
   }
 
   clearAllProjectilesAndHazards() {
@@ -245,8 +258,11 @@ export class EnemyManager {
       hpBg,
       hpFill,
       hpBarWidth: 1.34,
-      isBoss: true,
+      isBoss: !this.isRankBattle,
       isRivalAgent: true,
+      teamId: cfg.teamId ?? 1,
+      customSlots: cfg.customSlots || null,
+      bagwormActive: cfg.role === 'sniper' || (cfg.customSlots && Object.values(cfg.customSlots).includes('bagworm')),
 
       aiState: 'flank',
       aiDecisionTimer: 0.35,
@@ -365,6 +381,9 @@ export class EnemyManager {
   damageEnemy(enemy, rawDmg, opts = {}) {
     if (!enemy || enemy.hp <= 0) return false;
     const now = performance.now();
+    if (opts.attackerTeamId === 0 && opts.isPlayerAttacker && enemy.teamId !== 0) {
+      this.playerFocusTarget = enemy;
+    }
 
     if (now < enemy.dodgeUntil && Math.random() < 0.45) {
       const popupPos = enemy.root.position.clone().add(new THREE.Vector3(0, 2.0, 0));
@@ -399,13 +418,16 @@ export class EnemyManager {
     enemy.hpFill.position.x = -(1 - ratio) * (enemy.hpBarWidth * 0.5);
 
     if (enemy.hp <= 0) {
-      this.killEnemy(enemy);
+      this.killEnemy(enemy, {
+        attackerTeamId: opts.attackerTeamId ?? 0,
+        attackerName: opts.attackerName || 'プレイヤー'
+      });
       return true;
     }
     return false;
   }
 
-  killEnemy(enemy) {
+  killEnemy(enemy, killerInfo = {}) {
     const pos = enemy.root.position.clone();
     if (enemy.laserLine) this.scene.remove(enemy.laserLine);
 
@@ -420,6 +442,28 @@ export class EnemyManager {
     this.scene.remove(enemy.root);
     this.enemies = this.enemies.filter((e) => e !== enemy);
 
+    // 4チームランク戦のスコア加算（敵チーム撃破のみ +1PT / 味方誤射・自滅は +0PT）
+    if (this.isRankBattle) {
+      const victimTeamId = enemy.teamId ?? 1;
+      const killerTeamId = killerInfo.attackerTeamId;
+      const victimTeam = this.teams[victimTeamId];
+      const killerTeam = killerTeamId != null ? this.teams[killerTeamId] : null;
+
+      if (killerTeam && killerTeamId !== victimTeamId) {
+        killerTeam.points += 1;
+        this.pushKillFeed(
+          `💥 [${killerTeam.name.slice(0, 2)}] ${killerInfo.attackerName} → ${enemy.name} ベイルアウト (+1 PT)`,
+          killerTeam.color
+        );
+      } else {
+        this.pushKillFeed(
+          `⚠️ ${enemy.name} がベイルアウト (+0 PT)`,
+          victimTeam ? victimTeam.color : '#cbd5e0'
+        );
+      }
+      this.checkRankBattleEnd(this.playerRef && this.playerRef.trion > 0);
+      return;
+    }
     if (this.activeBoss === enemy) {
       this.activeBoss = null;
       this.clearAllProjectilesAndHazards();
@@ -436,6 +480,7 @@ export class EnemyManager {
       PLAYER.exp -= expNeed(PLAYER.lv);
       PLAYER.lv++;
       PLAYER.pts += 3;
+      SQUAD_MEMBERS.forEach((m) => { m.pts = (m.pts || 0) + 3; });
       this.onToast(`🎉 隊員ランクUP! Lv.${PLAYER.lv} (強化Pt +3)`);
     }
 
@@ -458,7 +503,10 @@ export class EnemyManager {
       atk: Math.round(agent.atk * dmgMult),
       life: opts.life || 2.8,
       homing: !!opts.homing,
-      isExplosive: !!opts.isExplosive
+      isExplosive: !!opts.isExplosive,
+      attackerTeamId: agent.teamId ?? 1,
+      attackerName: agent.name,
+      shooterAgent: agent
     });
   }
 
@@ -477,11 +525,11 @@ export class EnemyManager {
     requestAnimationFrame(anim);
   }
 
-  // ---- 人型隊員AIの戦術思考・行動ルーチン ----
+  // ---- 人型隊員AIの戦術思考・行動ルーチン（4チーム乱戦＆味方指示対応） ----
   updateRivalAgent(agent, dt, player) {
     const now = performance.now();
-    const pPos = player.root.position;
     const aPos = agent.root.position;
+    const myTeam = agent.teamId ?? 1;
 
     agent.shieldBubble.visible = now < agent.shieldUntil;
     if (agent.shieldBubble.visible) {
@@ -495,9 +543,13 @@ export class EnemyManager {
       return;
     }
 
-    // 飛来弾を検知して自動シールド
+    // 飛来弾を検知して自動シールド（プレイヤー弾＋他チーム弾の両方を検知）
     if (now >= agent.cdShield && now >= agent.shieldUntil && agent.aiTrion >= 15) {
-      for (const proj of player.projectiles) {
+      const incoming = [
+        ...(player ? player.projectiles : []),
+        ...this.enemyProjectiles.filter((ep) => ep.attackerTeamId !== myTeam)
+      ];
+      for (const proj of incoming) {
         if (proj.mesh.position.distanceTo(aPos) < 6.5 && Math.random() < agent.aiReaction * 0.25) {
           this.activateAgentShield(agent, 2000);
           break;
@@ -505,10 +557,21 @@ export class EnemyManager {
       }
     }
 
-    const toPlayer = pPos.clone().sub(aPos);
-    const horizDist = Math.hypot(toPlayer.x, toPlayer.z);
+    // ターゲット選定（敵3チーム or 味方AIのターゲット）
+    const targetInfo = this.isRankBattle
+      ? this.selectTargetForAgent(agent, player)
+      : (player && player.trion > 0 ? { pos: player.root.position, entity: player, isPlayer: true } : null);
+
+    // 味方AI（teamId === 0）で「集合」指示中、または周囲に敵がいない場合はプレイヤーへ合流・随伴
+    const isAllyRegroup = this.isRankBattle && myTeam === 0 && this.squadOrder === 'regroup' && player && player.trion > 0 && !player.isSpectating;
+    const targetPos = (isAllyRegroup || !targetInfo)
+      ? (player && player.trion > 0 && !player.isSpectating ? player.root.position : aPos.clone().add(new THREE.Vector3(Math.sin(agent.strafeSign), 0, Math.cos(agent.strafeSign))))
+      : targetInfo.pos;
+
+    const toTarget = targetPos.clone().sub(aPos);
+    const horizDist = Math.hypot(toTarget.x, toTarget.z);
     const dirHoriz = horizDist > 0.01
-      ? new THREE.Vector3(toPlayer.x, 0, toPlayer.z).normalize()
+      ? new THREE.Vector3(toTarget.x, 0, toTarget.z).normalize()
       : new THREE.Vector3(0, 0, 1);
 
     agent.root.rotation.y = Math.atan2(dirHoriz.x, dirHoriz.z);
@@ -518,15 +581,13 @@ export class EnemyManager {
       agent.windupTimer -= dt;
       agent.mat.emissiveIntensity = 0.85;
 
-      // スナイパーの場合は赤い照準レーザーを更新
       if (agent.pendingSkill === 'snipe' && agent.laserLine) {
         agent.laserLine.visible = true;
         const startPt = aPos.clone().add(new THREE.Vector3(0, 1.45, 0));
-        // 発射0.22秒前に照準位置を固定（ステップや遮蔽物で避けられる猶予を作る）
         if (agent.windupTimer > 0.22) {
-          agent.lockedAimPos = pPos.clone().add(new THREE.Vector3(0, 1.15, 0));
+          agent.lockedAimPos = targetPos.clone().add(new THREE.Vector3(0, 1.15, 0));
         }
-        const endPt = agent.lockedAimPos || pPos.clone().add(new THREE.Vector3(0, 1.15, 0));
+        const endPt = agent.lockedAimPos || targetPos.clone().add(new THREE.Vector3(0, 1.15, 0));
         agent.laserLine.geometry.setFromPoints([startPt, endPt]);
       }
 
@@ -534,7 +595,7 @@ export class EnemyManager {
         agent.mat.emissiveIntensity = 0.15;
         if (agent.laserLine) agent.laserLine.visible = false;
         agent.aiState = 'engage';
-        this.executeAgentSubSkill(agent, pPos, dirHoriz);
+        this.executeAgentSubSkill(agent, targetPos, dirHoriz);
       }
       this.applyAgentPhysics(agent, new THREE.Vector3());
       return;
@@ -542,28 +603,28 @@ export class EnemyManager {
 
     if (agent.laserLine) agent.laserLine.visible = false;
 
-    agent.aiDecisionTimer -= dt;
-    const hasLOS = this.world.hasLineOfSight(aPos, pPos);
-    // プレイヤーがバッグワーム装着中はレーダー索敵が効かず、近距離で視線が通らないと発見できない
-    const isStealthedFromAI = player.bagwormActive && (!hasLOS || horizDist > 16.0);
-    if (isStealthedFromAI && agent.aiState !== 'windup') {
-      agent.aiDecisionTimer -= dt;
-      const idleRight = new THREE.Vector3(-dirHoriz.z, 0, dirHoriz.x).multiplyScalar(agent.strafeSign);
-      this.applyAgentPhysics(agent, idleRight.multiplyScalar(agent.speed * 0.45));
+    // 敵が見つからない（全敵バッグワーム隠密中など）の巡回・味方合流行動
+    if (!targetInfo && !isAllyRegroup) {
+      const patrolRight = new THREE.Vector3(-dirHoriz.z, 0, dirHoriz.x).multiplyScalar(agent.strafeSign);
+      this.applyAgentPhysics(agent, patrolRight.multiplyScalar(agent.speed * 0.55));
       return;
     }
+
+    agent.aiDecisionTimer -= dt;
+    const hasLOS = this.world.hasLineOfSight(aPos, targetPos);
 
     if (agent.aiDecisionTimer <= 0) {
       agent.aiDecisionTimer = 0.35 + Math.random() * 0.25;
       if (Math.random() < 0.35) agent.strafeSign *= -1;
 
-      if (agent.role === 'sniper') {
-        // スナイパーは常に高所・遠距離を維持
+      if (isAllyRegroup) {
+        agent.aiState = horizDist > 6.0 ? 'flank' : 'engage';
+      } else if (agent.role === 'sniper') {
         if (horizDist < 15.0 && now >= agent.cdMobility) {
-          this.useAgentGrasshopper(agent, pPos, 'evade');
+          this.useAgentGrasshopper(agent, targetPos, 'evade');
           agent.aiState = 'evade';
         } else if (aPos.y < 10.0 && now >= agent.cdMobility) {
-          this.useAgentGrasshopper(agent, pPos, 'highground');
+          this.useAgentGrasshopper(agent, targetPos, 'highground');
           agent.aiState = 'engage';
         } else if (!hasLOS) {
           agent.aiState = 'flank';
@@ -574,12 +635,12 @@ export class EnemyManager {
         agent.aiState = 'flank';
       } else if (agent.role === 'shooter' && horizDist < 8.5) {
         agent.aiState = 'evade';
-        if (now >= agent.cdMobility) this.useAgentGrasshopper(agent, pPos, 'evade');
+        if (now >= agent.cdMobility) this.useAgentGrasshopper(agent, targetPos, 'evade');
       } else if (agent.role === 'attacker' && horizDist > 9.0 && hasLOS && now >= agent.cdMobility) {
-        this.useAgentGrasshopper(agent, pPos, 'approach');
+        this.useAgentGrasshopper(agent, targetPos, 'approach');
         agent.aiState = 'engage';
-      } else if (pPos.y > aPos.y + 2.2 && now >= agent.cdMobility) {
-        this.useAgentGrasshopper(agent, pPos, 'highground');
+      } else if (targetPos.y > aPos.y + 2.2 && now >= agent.cdMobility) {
+        this.useAgentGrasshopper(agent, targetPos, 'highground');
       } else {
         agent.aiState = 'engage';
       }
@@ -591,7 +652,11 @@ export class EnemyManager {
     } else {
       const right = new THREE.Vector3(-dirHoriz.z, 0, dirHoriz.x).multiplyScalar(agent.strafeSign);
 
-      if (agent.aiState === 'flank') {
+      if (isAllyRegroup) {
+        // 集合指示中：プレイヤーの半径4.5m以内に寄る
+        const fFactor = horizDist > 4.5 ? 0.95 : 0;
+        moveVec.copy(dirHoriz).multiplyScalar(fFactor).addScaledVector(right, 0.45).normalize().multiplyScalar(agent.speed * 1.15);
+      } else if (agent.aiState === 'flank') {
         moveVec.copy(dirHoriz).multiplyScalar(0.75).addScaledVector(right, 0.65).normalize().multiplyScalar(agent.speed * 1.1);
       } else if (agent.aiState === 'evade') {
         moveVec.copy(dirHoriz).multiplyScalar(-0.85).addScaledVector(right, 0.55).normalize().multiplyScalar(agent.speed * 1.05);
@@ -604,12 +669,19 @@ export class EnemyManager {
 
     this.applyAgentPhysics(agent, moveVec);
 
-    if (hasLOS || horizDist <= 5.0) {
-      this.tryAgentAttack(agent, now, horizDist, pPos, dirHoriz);
+    // 攻撃実行（集合指示中でも視線が通る敵がいれば迎撃する）
+    const combatTarget = targetInfo;
+    if (combatTarget) {
+      const cPos = combatTarget.pos;
+      const cDist = Math.hypot(cPos.x - aPos.x, cPos.z - aPos.z);
+      const cDir = cDist > 0.01 ? new THREE.Vector3(cPos.x - aPos.x, 0, cPos.z - aPos.z).normalize() : dirHoriz;
+      if (this.world.hasLineOfSight(aPos, cPos) || cDist <= 5.0) {
+        this.tryAgentAttack(agent, now, cDist, cPos, cDir, combatTarget);
+      }
     }
   }
 
-  tryAgentAttack(agent, now, dist, pPos, dirHoriz) {
+  tryAgentAttack(agent, now, dist, pPos, dirHoriz, combatTarget = null) {
     // スナイパー専用：赤い照準レーザーサイト予兆→超高速狙撃
     if (agent.role === 'sniper') {
       if (now >= agent.cdNormal && dist <= 75.0 && agent.aiTrion >= 15) {
@@ -619,7 +691,6 @@ export class EnemyManager {
         agent.windupTimer = 0.85;
         agent.pendingSkill = 'snipe';
         agent.lockedAimPos = pPos.clone().add(new THREE.Vector3(0, 1.15, 0));
-        this.onToast(`🎯 ${agent.name} の照準レーザーを感知！遮蔽物へ！`);
       }
       return;
     }
@@ -632,7 +703,6 @@ export class EnemyManager {
         agent.aiState = 'windup';
         agent.windupTimer = 0.42;
         agent.pendingSkill = 'senku';
-        this.onToast(`⚠️ ${agent.name} が旋空弧月の構えに入った！`);
         return;
       }
       if (agent.role === 'shooter' && dist >= 7.0 && dist <= 26.0) {
@@ -767,6 +837,10 @@ export class EnemyManager {
   }
 
   update(dt, player) {
+    if (this.isRankBattle) {
+      this.rankTimeLeft = Math.max(0, this.rankTimeLeft - dt);
+      this.checkRankBattleEnd(player && player.trion > 0 && !player.isSpectating);
+    }
     this.playerRef = player;
     const now = performance.now();
     const pPos = player.root.position;
@@ -820,6 +894,24 @@ export class EnemyManager {
         return false;
       }
 
+      let hitAgent = false;
+      for (const targetAgent of [...this.enemies]) {
+        if (targetAgent === p.shooterAgent || targetAgent.hp <= 0) continue;
+        const dAgent = p.mesh.position.distanceTo(targetAgent.root.position.clone().add(new THREE.Vector3(0, 1.1, 0)));
+        if (dAgent < (p.isExplosive ? 2.4 : 0.85)) {
+          if (p.isExplosive) this.world.spawnHitSpark(p.mesh.position, 0xff4500);
+          this.damageEnemy(targetAgent, p.atk, {
+            color: p.attackerTeamId === 0 ? 0x00ffff : 0xff4466,
+            attackerTeamId: p.attackerTeamId,
+            attackerName: p.attackerName
+          });
+          this.scene.remove(p.mesh);
+          hitAgent = true;
+          break;
+        }
+      }
+      if (hitAgent) return false;
+      
       // 破壊可能オブジェクト（車・自販機・エスクード等）への着弾判定
       for (const wall of this.world.walls) {
         const hx = wall.userData.halfX || 0.8;
@@ -889,6 +981,153 @@ export class EnemyManager {
         floor: rankTier
       });
       if (i === 0) this.activeBoss = agent;
+    }
+  }
+  setSquadOrder(order) {
+    this.squadOrder = order;
+    const labels = {
+      auto: '🧭 部隊指示：【自律行動】（ポジション別セオリー連携）',
+      regroup: '🛡️ 部隊指示：【集合】（プレイヤー周囲へ合流・随伴）',
+      focus: '🎯 部隊指示：【集中援護】（プレイヤーの攻撃対象に火力集中）'
+    };
+    this.onToast(labels[order] || order);
+  }
+
+  cycleSquadOrder() {
+    const orderList = ['auto', 'regroup', 'focus'];
+    const next = orderList[(orderList.indexOf(this.squadOrder) + 1) % orderList.length];
+    this.setSquadOrder(next);
+  }
+
+  pushKillFeed(text, color = '#00ffff') {
+    this.killFeed.unshift({ text, color, time: performance.now() });
+    if (this.killFeed.length > 5) this.killFeed.pop();
+  }
+
+  // 4チームランク戦（3人×4チーム＝計12人）の開始セットアップ
+  spawnFourTeamRankMatch(enemySpawns, playerStart, rankTier = 3, onRankMatchEnd = null) {
+    this.clearAll();
+    this.isRankBattle = true;
+    this.rankTimeLeft = 300; // 5分制限
+    this.squadOrder = 'auto';
+    this.playerFocusTarget = null;
+    this.onRankMatchEnd = onRankMatchEnd;
+
+    this.teams = [
+      { id: 0, name: 'A隊（自軍）', color: '#00ffff', hex: 0x00ffff, points: 0, alive: 3 },
+      { id: 1, name: 'B隊（二宮モデル）', color: '#ff3355', hex: 0xff3355, points: 0, alive: 3 },
+      { id: 2, name: 'C隊（生駒モデル）', color: '#f59e0b', hex: 0xf59e0b, points: 0, alive: 3 },
+      { id: 3, name: 'D隊（東モデル）', color: '#a855f7', hex: 0xa855f7, points: 0, alive: 3 }
+    ];
+
+    const spawns = (enemySpawns && enemySpawns.length >= 4)
+      ? enemySpawns
+      : [
+          new THREE.Vector3(0, 0, -88),
+          new THREE.Vector3(-84, 0, -20),
+          new THREE.Vector3(84, 0, -20)
+        ];
+
+    // 自軍（teamId: 0）の味方2名（SQUAD_MEMBERSカスタム反映）をスポーン
+    SQUAD_MEMBERS.forEach((m, idx) => {
+      const arch = RIVAL_ARCHETYPES.find((a) => a.role === m.role) || RIVAL_ARCHETYPES[0];
+      const maxHp = allyMaxTrion(m);
+      const atk = Math.round(allyAtkTotal(m) * 0.34);
+      const offsetAngle = (idx === 0 ? -1 : 1) * 0.8;
+      const sx = playerStart.x + Math.sin(offsetAngle) * 4.5;
+      const sz = playerStart.z - Math.cos(offsetAngle) * 4.5;
+
+      this.createRivalAgent({
+        name: m.name,
+        role: m.role,
+        teamId: 0,
+        teamColorHex: 0x00ffff,
+        customSlots: { ...m.slots },
+        x: sx,
+        y: playerStart.y || 0,
+        z: sz,
+        color: 0x00ffff,
+        visorColor: 0x00ffff,
+        scale: 1.0,
+        hp: maxHp,
+        maxHp,
+        aiTrion: maxHp,
+        aiMaxTrion: maxHp,
+        atk,
+        speed: arch.speed,
+        preferredDist: arch.preferredDist,
+        aiReaction: 0.85,
+        floor: rankTier
+      });
+    });
+
+    // 敵3チーム（teamId: 1, 2, 3 各3人＝計9人）を分散スポーン
+    const teamPresets = [
+      ['shooter', 'attacker', 'allrounder'],
+      ['attacker', 'shooter', 'sniper'],
+      ['sniper', 'attacker', 'allrounder']
+    ];
+
+    for (let tId = 1; tId <= 3; tId++) {
+      const basePos = spawns[(tId - 1) % spawns.length];
+      const roles = teamPresets[tId - 1];
+      roles.forEach((role, mIdx) => {
+        const arch = RIVAL_ARCHETYPES.find((a) => a.role === role) || RIVAL_ARCHETYPES[0];
+        const tierIdx = Math.min(arch.names.length - 1, Math.floor((rankTier - 1) / 4));
+        const baseTrion = 300 + (rankTier - 1) * 90;
+        const maxHp = Math.round(baseTrion * arch.trionMult);
+        const atk = Math.round((22 + (rankTier - 1) * 5) * arch.powerMult);
+
+        const px = basePos.x + (mIdx - 1) * 4.2;
+        const pz = basePos.z + (mIdx % 2 === 0 ? 2.5 : -2.5);
+
+        this.createRivalAgent({
+          name: `${this.teams[tId].name.slice(0, 2)}・${arch.names[tierIdx].split('・')[1] || arch.title}`,
+          role,
+          teamId: tId,
+          teamColorHex: this.teams[tId].hex,
+          x: px,
+          y: basePos.y || 0,
+          z: pz,
+          color: this.teams[tId].hex,
+          visorColor: arch.visorColor,
+          scale: 1.0,
+          hp: maxHp,
+          maxHp,
+          aiTrion: maxHp,
+          aiMaxTrion: maxHp,
+          atk,
+          speed: arch.speed,
+          preferredDist: arch.preferredDist,
+          aiReaction: Math.min(0.95, arch.aiReaction + rankTier * 0.015),
+          floor: rankTier
+        });
+      });
+    }
+
+    this.activeBoss = null;
+    this.onToast('⚔️ B級ランク戦（3人×4チーム・12人乱戦）開始！制限時間 5:00');
+  }
+
+  checkRankBattleEnd(playerAlive) {
+    if (!this.isRankBattle) return;
+    const aliveCounts = [0, 0, 0, 0];
+    if (playerAlive) aliveCounts[0]++;
+    for (const e of this.enemies) {
+      if (e.hp > 0 && e.teamId >= 0 && e.teamId <= 3) aliveCounts[e.teamId]++;
+    }
+    this.teams.forEach((t, idx) => { t.alive = aliveCounts[idx]; });
+
+    const survivingTeams = this.teams.filter((t) => t.alive > 0);
+    if (survivingTeams.length <= 1 || this.rankTimeLeft <= 0) {
+      this.isRankBattle = false;
+      // 残り1チーム決着なら最終生存ボーナス +2PT
+      if (survivingTeams.length === 1 && this.rankTimeLeft > 0) {
+        survivingTeams[0].points += 2;
+        this.pushKillFeed(`🏆 ${survivingTeams[0].name} が最終生存ボーナス +2 PT 獲得！`, survivingTeams[0].color);
+      }
+      const sorted = [...this.teams].sort((a, b) => b.points - a.points || b.alive - a.alive);
+      if (this.onRankMatchEnd) this.onRankMatchEnd(sorted, this.rankTimeLeft <= 0);
     }
   }
 }
