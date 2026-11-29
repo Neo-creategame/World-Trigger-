@@ -1341,8 +1341,7 @@ export class EnemyManager {
       const maxDetectDist = (c.bagworm ? 14 : 85) * visionMult;
       if (!hasLOS && dist > maxDetectDist * 0.5) continue;
       if (dist > maxDetectDist) continue;
-      const dist = aPos.distanceTo(c.pos);
-      const hasLOS = this.world.hasLineOfSight(aPos, c.pos);
+      
 
       // バッグワーム展開中かつ視線が通っていない遠距離の敵は索敵しにくい
       if (c.bagworm && !hasLOS && dist > 14) continue;
