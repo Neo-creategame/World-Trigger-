@@ -48,6 +48,11 @@ export const TRIGGER_LIST = {
     cd: 950, cost: 25,
     desc: '超長射程・高速スナイパーライフル。[C]キーでスコープ倍率ズーム切替（消費: 25）'
   },
+  scorpion: {
+    id: 'scorpion', slotType: 'normal', name: 'スコーピオン',
+    cd: 190, cost: 0,
+    desc: '超軽量・高速連撃ブレード。装備中は移動速度+18%（消費トリオン: 0）'
+  },
 
   // --- スキル枠（skill: E / Q / 1 / 2 / 3 にセット可） ---
   viper: {
@@ -99,6 +104,11 @@ export const TRIGGER_LIST = {
     id: 'radar', slotType: 'skill', name: 'レーダー',
     cd: 8000, cost: 5,
     desc: '8秒間攻撃力UP＆全エリアの敵・障害物をミニマップに完全探知（消費: 5）'
+  },
+  mantis: {
+    id: 'mantis', slotType: 'skill', name: 'マンティス',
+    cd: 3400, cost: 45,
+    desc: '【スコーピオン技】2本の刃を連結し、壁や遮蔽物の裏へ曲がり込む変則長距離斬撃（消費: 45）'
   },
 
   // --- EXS / 必殺枠（exs: ZキーでEXSゲージ100%消費） ---
