@@ -34,6 +34,11 @@ export class World {
     this.roadTex = this.createRoadTexture('#1e293b', '#334155');
     this.boxTex = this.createGridTexture('#0284c7', '#7dd3fc');
     this.initSharedMaterials();
+    this.timeOfDay = 'day';   // 'day' | 'evening' | 'night'
+    this.weather = 'clear';   // 'clear' | 'fog' | 'rain'
+    this.envVisionMult = 1.0; // AI索敵距離倍率
+    this.rainSystem = null;
+    this.isRiverDugMap = false;
   }
 
   initSharedMaterials() {
@@ -256,6 +261,7 @@ export class World {
   }
 
   clearDungeon() {
+    this.isRiverDugMap = false;
     if (this.scene) {
       this.scene.background = new THREE.Color(0x0b1120);
       if (this.scene.fog) this.scene.fog.color.setHex(0x0b1120);
@@ -571,21 +577,21 @@ export class World {
     this.dungeonMeshes.push(termGroup);
   }
 
-  addDestructibleCar(cx, cz, rotateZ = false, bodyColor = 0x475569) {
+  addDestructibleCar(cx, cz, rotateZ = false, bodyColor = 0x475569, baseY = 0) {
     const w = rotateZ ? 2.1 : 4.2;
     const d = rotateZ ? 4.2 : 2.1;
-    this.addDestructibleProp(cx, 0.55, cz, w, 1.1, d, bodyColor, 85);
-    this.addDestructibleProp(cx, 1.4, cz, w * 0.58, 0.65, d * 0.85, 0x94a3b8, 45);
+    this.addDestructibleProp(cx, baseY + 0.55, cz, w, 1.1, d, bodyColor, 85);
+    this.addDestructibleProp(cx, baseY + 1.4, cz, w * 0.58, 0.65, d * 0.85, 0x94a3b8, 45);
   }
 
-  addVendingMachine(cx, cz, colorHex = 0x0ea5e9) {
-    this.addDestructibleProp(cx, 1.1, cz, 1.2, 2.2, 0.9, colorHex, 50);
+  addVendingMachine(cx, cz, colorHex = 0x0ea5e9, baseY = 0) {
+    this.addDestructibleProp(cx, baseY + 1.1, cz, 1.2, 2.2, 0.9, colorHex, 50);
   }
 
-  addGuardRail(cx, cz, alongX = true) {
+  addGuardRail(cx, cz, alongX = true, baseY = 0) {
     const w = alongX ? 4.4 : 0.35;
     const d = alongX ? 0.35 : 4.4;
-    this.addDestructibleProp(cx, 0.45, cz, w, 0.9, d, 0xcbd5e1, 35);
+    this.addDestructibleProp(cx, baseY + 0.45, cz, w, 0.9, d, 0xcbd5e1, 35);
   }
 
   buildSkyBridge(x1, z1, x2, z2, deckY, width = 3.6) {
@@ -699,25 +705,25 @@ export class World {
   }
 
   // ---- 進入不可の戸建て住宅（屋根の上にグラスホッパーで登れる） ----
-  buildClosedHouse(cx, cz, w = 8.5, d = 7.5, stories = 2, wallColor = 0xe2e8f0, roofColor = 0x334155) {
+  buildClosedHouse(cx, cz, w = 8.5, d = 7.5, stories = 2, wallColor = 0xe2e8f0, roofColor = 0x334155, baseY = 0) {
     const wallH = stories === 2 ? 9.2 : 4.6;
     const houseWallMat = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.65 });
     const roofMat = new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.5 });
     const trimMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 });
 
-    this.addSolidBox(cx, wallH / 2, cz, w, wallH, d, houseWallMat);
-    this.addSolidBox(cx, wallH + 0.18, cz, w + 0.6, 0.36, d + 0.6, roofMat);
+    this.addSolidBox(cx, baseY + wallH / 2, cz, w, wallH, d, houseWallMat);
+    this.addSolidBox(cx, baseY + wallH + 0.18, cz, w + 0.6, 0.36, d + 0.6, roofMat);
 
     if (stories === 2) {
-      const pY = wallH + 0.55;
+      const pY = baseY + wallH + 0.55;
       this.addSolidBox(cx, pY, cz - d / 2 - 0.15, w + 0.6, 0.4, 0.25, trimMat, {}, false);
       this.addSolidBox(cx, pY, cz + d / 2 + 0.15, w + 0.6, 0.4, 0.25, trimMat, {}, false);
-      this.addSolidBox(cx - w * 0.25, wallH + 0.8, cz, 1.4, 0.9, 1.0, trimMat, {}, false);
+      this.addSolidBox(cx - w * 0.25, baseY + wallH + 0.8, cz, 1.4, 0.9, 1.0, trimMat, {}, false);
     }
 
     const fenceOffsetZ = d / 2 + 1.1;
-    this.addDestructibleProp(cx - w * 0.28, 0.65, cz + fenceOffsetZ, w * 0.42, 1.3, 0.3, 0x94a3b8, 45);
-    this.addDestructibleProp(cx + w * 0.28, 0.65, cz + fenceOffsetZ, w * 0.42, 1.3, 0.3, 0x94a3b8, 45);
+    this.addDestructibleProp(cx - w * 0.28, baseY + 0.65, cz + fenceOffsetZ, w * 0.42, 1.3, 0.3, 0x94a3b8, 45);
+    this.addDestructibleProp(cx + w * 0.28, baseY + 0.65, cz + fenceOffsetZ, w * 0.42, 1.3, 0.3, 0x94a3b8, 45);
   }
 
   // ---- 超広大・高密度：B級ランク戦最終マッチ風「夕暮れの住宅街＆河川敷（52棟）」 ----
@@ -741,40 +747,49 @@ export class World {
     this.addSolidBox(arenaHalf, wallH / 2, 0, 1.5, wallH, arenaHalf * 2, wallMat);
 
     // 1. 南側エリア（z = +44 ~ +84）：広大な河川敷＆水路・4本の橋
+    this.isRiverDugMap = true;
+    const bankH = 2.4; // 住宅街と河川敷の地盤高さ（川底 y=0 より 2.4m 高い）
+    const bankMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
+    const grassSlabMat = new THREE.MeshStandardMaterial({ color: 0x263829, roughness: 0.85 });
     const waterMat = new THREE.MeshStandardMaterial({
       color: 0x0f2942,
       emissive: 0x0284c7,
-      emissiveIntensity: 0.18,
+      emissiveIntensity: 0.25,
       roughness: 0.2
     });
-    const grassMat = new THREE.MeshStandardMaterial({ color: 0x263829, roughness: 0.85 });
     const bridgeMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.55 });
 
+    // 北側地盤（住宅街エリア z = -92 ~ +51）を高さ 2.4m で構築
+    this.addSolidBox(0, bankH / 2, -20.5, 184, bankH, 143, bankMat, {}, false);
+    // 北側河川敷の芝生上面（z = 39 ~ 51）
+    this.addSolidBox(0, bankH + 0.02, 45, 182, 0.06, 12, grassSlabMat, {}, false);
+
+    // 南側地盤（南側河川敷＆道路 z = +65 ~ +92）を高さ 2.4m で構築
+    this.addSolidBox(0, bankH / 2, 78.5, 184, bankH, 27, grassSlabMat, {}, false);
+
+    // 1段掘り下げられた川底（y = 0m, z = 51 ~ 65, 幅14m）
     const riverMesh = new THREE.Mesh(new THREE.PlaneGeometry(182, 14), waterMat);
     riverMesh.rotation.x = -Math.PI / 2;
-    riverMesh.position.set(0, 0.04, 58);
+    riverMesh.position.set(0, 0.05, 58);
     this.scene.add(riverMesh);
     this.dungeonMeshes.push(riverMesh);
 
-    const bankNorth = new THREE.Mesh(new THREE.PlaneGeometry(182, 12), grassMat);
-    bankNorth.rotation.x = -Math.PI / 2;
-    bankNorth.position.set(0, 0.03, 45);
-    this.scene.add(bankNorth);
-    this.dungeonMeshes.push(bankNorth);
+    // 護岸の階段（川底 y=0 から河川敷 y=2.4m へ上がれる階段を4箇所設置）
+    [-40, 0, 40].forEach((sx) => {
+      for (let st = 0; st < 6; st++) {
+        const stepH = (bankH / 6) * (st + 1);
+        this.addSolidBox(sx, stepH / 2, 51.4 - st * 0.45, 3.6, stepH, 0.5, bridgeMat, {}, false);
+        this.addSolidBox(sx, stepH / 2, 64.6 + st * 0.45, 3.6, stepH, 0.5, bridgeMat, {}, false);
+      }
+    });
 
-    const bankSouth = new THREE.Mesh(new THREE.PlaneGeometry(182, 24), grassMat);
-    bankSouth.rotation.x = -Math.PI / 2;
-    bankSouth.position.set(0, 0.03, 77);
-    this.scene.add(bankSouth);
-    this.dungeonMeshes.push(bankSouth);
-
-    // 河川に架かる4本のコンクリート橋
+    // 河川に架かる4本のコンクリート橋（高さ y = 2.4m で両岸を接続）
     [-58, -20, 20, 58].forEach((bx) => {
-      this.addSolidBox(bx, 0.35, 58, 6.5, 0.7, 17.0, bridgeMat, {}, false);
-      this.addGuardRail(bx - 3.0, 54.0, false);
-      this.addGuardRail(bx - 3.0, 62.0, false);
-      this.addGuardRail(bx + 3.0, 54.0, false);
-      this.addGuardRail(bx + 3.0, 62.0, false);
+      this.addSolidBox(bx, bankH - 0.2, 58, 6.5, 0.5, 15.0, bridgeMat, {}, false);
+      this.addGuardRail(bx - 3.0, 54.0, false, bankH);
+      this.addGuardRail(bx - 3.0, 62.0, false, bankH);
+      this.addGuardRail(bx + 3.0, 54.0, false, bankH);
+      this.addGuardRail(bx + 3.0, 62.0, false, bankH);
     });
 
     // 2. 北〜中央エリア（z = -82 ~ +34）：52棟の密集戸建て住宅街区画
@@ -810,10 +825,10 @@ export class World {
     });
 
     // 中央大通り（x = 0）＆ 東西幹線道路沿いの4棟のランドマーク2階建て住宅
-    this.buildClosedHouse(-34, -32, 9.8, 8.8, 2, 0xe2e8f0, 0x1e3a5f);
-    this.buildClosedHouse(34, -32, 9.8, 8.8, 2, 0xe2e8f0, 0x1e3a5f);
-    this.buildClosedHouse(-18, 24, 9.2, 8.2, 2, 0xcbd5e1, 0x334155);
-    this.buildClosedHouse(18, 24, 9.2, 8.2, 2, 0xcbd5e1, 0x334155);
+    this.buildClosedHouse(-34, -32, 9.8, 8.8, 2, 0xe2e8f0, 0x1e3a5f, bankH);
+    this.buildClosedHouse(34, -32, 9.8, 8.8, 2, 0xe2e8f0, 0x1e3a5f, bankH);
+    this.buildClosedHouse(-18, 24, 9.2, 8.2, 2, 0xcbd5e1, 0x334155, bankH);
+    this.buildClosedHouse(18, 24, 9.2, 8.2, 2, 0xcbd5e1, 0x334155, bankH);
 
     // 3. 幹線道路の路上駐車車両・自販機・ガードレール遮蔽物
     const resCars = [
@@ -845,14 +860,14 @@ export class World {
 
     const playerStart = new THREE.Vector3(0, 0, 78);
     const candidateSpawns = [
-      new THREE.Vector3(0, 0, -72),
-      new THREE.Vector3(-68, 0, -48),
-      new THREE.Vector3(68, 0, -48),
-      new THREE.Vector3(-68, 0, -8),
-      new THREE.Vector3(68, 0, -8),
-      new THREE.Vector3(-34, 6.0, -32), // 北西高台2階屋根上
-      new THREE.Vector3(34, 6.0, -32),  // 北東高台2階屋根上
-      new THREE.Vector3(18, 6.0, 24)    // 南東高台2階屋根上
+      new THREE.Vector3(0, bankH, -72),
+      new THREE.Vector3(-68, bankH, -48),
+      new THREE.Vector3(68, bankH, -48),
+      new THREE.Vector3(-68, bankH, -8),
+      new THREE.Vector3(68, bankH, -8),
+      new THREE.Vector3(-34, bankH + 9.2, -32), // 北西高台2階屋根上
+      new THREE.Vector3(34, bankH + 9.2, -32),  // 北東高台2階屋根上
+      new THREE.Vector3(18, bankH + 9.2, 24)    // 南東高台2階屋根上
     ];
     const rivalStart = candidateSpawns[(floor - 1) % candidateSpawns.length].clone();
 
@@ -1461,6 +1476,17 @@ export class World {
   }
 
   update(dt, player) {
+    if (this.rainSystem && player && player.root) {
+      this.rainSystem.position.x = player.root.position.x;
+      this.rainSystem.position.z = player.root.position.z;
+      const posAttr = this.rainSystem.geometry.attributes.position;
+      for (let i = 0; i < posAttr.count; i++) {
+        let y = posAttr.getY(i) - 36 * dt;
+        if (y < 0) y = 45;
+        posAttr.setY(i, y);
+      }
+      posAttr.needsUpdate = true;
+    }
     if (this.portalMesh) {
       this.portalMesh.rotation.y += dt * 1.8;
       this.portalMesh.rotation.x += dt * 0.9;
@@ -1604,10 +1630,11 @@ export class World {
       } else {
         const rx = (Math.random() * 2 - 1) * limit;
         const rz = (Math.random() * 2 - 1) * limit;
-        // 建物の壁と重ならない地上座標のみ採用
-        if (this.isBlockedForEntity(rx, rz, 1.4, 0)) continue;
-        const gy = this.getGroundHeightAt(rx, rz, 0.5);
-        if (gy > 1.0) continue; // 変な段差の上を避ける
+        const baseGround = mapId === 'residential' ? 2.4 : 0;
+        const gy = this.getGroundHeightAt(rx, rz, baseGround + 0.5);
+        // 建物の屋根の上（baseGround + 1.0m超）と壁の内部を除外
+        if (gy > baseGround + 1.0) continue;
+        if (this.isBlockedForEntity(rx, rz, 1.4, gy)) continue;
         cand = new THREE.Vector3(rx, gy, rz);
       }
 
@@ -1630,5 +1657,77 @@ export class World {
       [points[i], points[j]] = [points[j], points[i]];
     }
     return points;
+  }
+  applyEnvironment(timeOfDay = 'day', weather = 'clear', lights = null) {
+    this.timeOfDay = timeOfDay;
+    this.weather = weather;
+
+    // 時間帯ごとの空色・照明設定
+    const timePresets = {
+      day:     { sky: 0x162235, hemi: 1.45, dir: 1.65, dirColor: 0xffffff, vision: 1.0 },
+      evening: { sky: 0x2b1d38, hemi: 1.15, dir: 1.35, dirColor: 0xffb380, vision: 0.85 },
+      night:   { sky: 0x050811, hemi: 0.45, dir: 0.35, dirColor: 0x64748b, vision: 0.55 }
+    };
+    const tCfg = timePresets[timeOfDay] || timePresets.day;
+
+    // 天候ごとの霧密度・索敵倍率
+    let fogDensity = timeOfDay === 'night' ? 0.014 : 0.0075;
+    let weatherVision = 1.0;
+    let skyHex = tCfg.sky;
+
+    if (weather === 'fog') {
+      fogDensity = 0.026;
+      weatherVision = 0.50;
+      skyHex = timeOfDay === 'night' ? 0x0f172a : 0x64748b;
+    } else if (weather === 'rain') {
+      fogDensity = 0.015;
+      weatherVision = 0.72;
+      skyHex = timeOfDay === 'night' ? 0x060a14 : 0x1e293b;
+    }
+
+    this.envVisionMult = tCfg.vision * weatherVision;
+
+    if (this.scene) {
+      this.scene.background = new THREE.Color(skyHex);
+      if (this.scene.fog) {
+        this.scene.fog.color.setHex(skyHex);
+        this.scene.fog.density = fogDensity;
+      }
+    }
+
+    if (lights && lights.hemiLight && lights.dirLight) {
+      lights.hemiLight.intensity = tCfg.hemi * (weather === 'rain' ? 0.8 : 1.0);
+      lights.dirLight.intensity = tCfg.dir * (weather === 'clear' ? 1.0 : 0.6);
+      lights.dirLight.color.setHex(tCfg.dirColor);
+    }
+
+    // 既存の雨パーティクル削除
+    if (this.rainSystem) {
+      this.scene.remove(this.rainSystem);
+      this.rainSystem.geometry.dispose();
+      this.rainSystem.material.dispose();
+      this.rainSystem = null;
+    }
+
+    // 雨天時は軽量なPointsパーティクルを生成
+    if (weather === 'rain') {
+      const count = 1800;
+      const positions = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        positions[i * 3] = (Math.random() - 0.5) * 140;
+        positions[i * 3 + 1] = Math.random() * 45;
+        positions[i * 3 + 2] = (Math.random() - 0.5) * 140;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.PointsMaterial({
+        color: 0x93c5fd,
+        size: 0.25,
+        transparent: true,
+        opacity: 0.65
+      });
+      this.rainSystem = new THREE.Points(geo, mat);
+      this.scene.add(this.rainSystem);
+    }
   }
 }
