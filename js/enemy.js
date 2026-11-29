@@ -292,9 +292,7 @@ export class EnemyManager {
 
     // AIシールド（プレイヤーと同一の集中＆広域シールド）
     const { focusedMesh: focusedShieldMesh, wideMesh: wideShieldMesh } = createAgentShieldMeshes(root);
-    shieldBubble.position.y = 1.1;
-    shieldBubble.visible = false;
-    root.add(shieldBubble);
+    
 
     // 狙撃レーザーサイト（予兆線）
     const laserGeo = new THREE.BufferGeometry().setFromPoints([
