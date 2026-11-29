@@ -813,4 +813,113 @@ export class UIManager {
     ctx.fill();
     ctx.restore();
   }
+  updateRankHud() {
+    const panel = document.getElementById('rank-hud-panel');
+    const scoreboard = document.getElementById('rank-scoreboard');
+    const timerEl = document.getElementById('rank-timer');
+    const orderEl = document.getElementById('rank-order-badge');
+    const specEl = document.getElementById('spectate-banner');
+    const feedEl = document.getElementById('rank-killfeed');
+    if (!panel || !this.enemyManager) return;
+
+    if (!this.enemyManager.isRankBattle) {
+      panel.classList.add('hidden');
+      panel.style.display = 'none';
+      if (feedEl) feedEl.innerHTML = '';
+      return;
+    }
+
+    panel.classList.remove('hidden');
+    panel.style.display = 'flex';
+
+    // 残り時間（MM:SS）
+    if (timerEl) {
+      const sec = Math.ceil(this.enemyManager.rankTimeLeft || 0);
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      timerEl.textContent = `${m}:${s}`;
+      timerEl.style.color = sec <= 30 ? '#ff4d6d' : '#ffd36a';
+    }
+
+    // 4チーム生存人数（●/○）＆ポイント表示
+    if (scoreboard) {
+      scoreboard.innerHTML = this.enemyManager.teams.map((t) => {
+        const dots = '●'.repeat(t.alive) + '○'.repeat(Math.max(0, 3 - t.alive));
+        return `
+          <div style="display:flex; align-items:center; gap:5px; padding:2px 8px; border-left:3px solid ${t.color}; background:rgba(255,255,255,0.04); border-radius:3px;">
+            <span style="color:${t.color}; font-weight:bold;">${t.name.slice(0, 2)}</span>
+            <span style="letter-spacing:1px; color:${t.alive > 0 ? t.color : '#64748b'};">${dots}</span>
+            <b style="color:#fff;">${t.points}PT</b>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // 部隊指示バッジ
+    if (orderEl) {
+      const orderLabels = { auto: '自律', regroup: '集合', focus: '集中援護' };
+      orderEl.textContent = `[G] 指示: ${orderLabels[this.enemyManager.squadOrder] || '自律'}`;
+    }
+
+    // スペクテイターモード案内バー
+    if (specEl) {
+      if (this.player && this.player.isSpectating) specEl.classList.remove('hidden');
+      else specEl.classList.add('hidden');
+    }
+
+    // キルログ（直近8秒以内のログを表示）
+    if (feedEl) {
+      const now = performance.now();
+      const recent = (this.enemyManager.killFeed || []).filter((item) => now - item.time < 8000);
+      feedEl.innerHTML = recent.map((item) => `
+        <div style="background:rgba(13,18,28,0.82); border-right:3px solid ${item.color}; color:#f8fafc; padding:4px 10px; border-radius:4px; font-size:12px;">
+          ${item.text}
+        </div>
+      `).join('');
+    }
+  }
+  showRankMatchResult(sortedTeams, isTimeUp, rewardPts, rewardExp) {
+    this.activeModal = 'rank_result';
+    this.modalTitle.textContent = isTimeUp ? '⏱️ B級ランク戦 終了（タイムアップ判定）' : '🏆 B級ランク戦 決着！';
+    const myRank = sortedTeams.findIndex((t) => t.id === 0) + 1;
+
+    this.modalBody.innerHTML = `
+      <div class="ui-card" style="text-align:center; margin-bottom:12px;">
+        <div style="font-size:13px; color:#a0aec0;">A隊（プレイヤー部隊）最終順位</div>
+        <div style="font-size:28px; font-weight:bold; color:${myRank === 1 ? '#ffd36a' : '#00ffff'}; margin:4px 0;">
+          第 ${myRank} 位
+        </div>
+        <div style="font-size:13px; color:#cbd5e0;">
+          獲得報酬：功績ポイント <b class="gold">+${rewardPts} PTS</b> ／ 経験値 <b style="color:#00ffff;">+${rewardExp} EXP</b>
+        </div>
+      </div>
+
+      <div class="shop-list" style="margin-bottom:14px;">
+        ${sortedTeams.map((t, idx) => `
+          <div class="shop-row" style="border-left:4px solid ${t.color}; padding:8px 12px;">
+            <div>
+              <b style="font-size:14px; color:${idx === 0 ? '#ffd36a' : '#fff'};">${idx + 1}位：${t.name}</b>
+              <span style="font-size:12px; color:#a0aec0; margin-left:8px;">生存残数: ${t.alive} / 3人</span>
+            </div>
+            <div style="font-size:16px; font-weight:bold; color:${t.color};">${t.points} PT</div>
+          </div>
+        `).join('')}
+      </div>
+
+      <div style="text-align:center;">
+        <button id="rank-result-close-btn" class="act-btn primary" style="padding:8px 24px;">本部基地へ帰還する</button>
+      </div>
+    `;
+
+    this.overlay.classList.remove('hidden');
+    if (document.pointerLockElement) document.exitPointerLock();
+
+    const closeBtn = document.getElementById('rank-result-close-btn');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', () => {
+        this.closeModal();
+        if (this.onReturnBase) this.onReturnBase();
+      });
+    }
+  }
 }
