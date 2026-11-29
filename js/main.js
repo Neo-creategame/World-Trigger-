@@ -3,7 +3,7 @@ import { World } from './world.js';
 import { EnemyManager } from './enemy.js';
 import { Player } from './player.js';
 import { UIManager } from './ui.js';
-import { expNeed, EXS_GAUGE_MAX, TRIGGER_LIST, expNeed, } from './data.js';
+import { expNeed, EXS_GAUGE_MAX, TRIGGER_LIST, } from './data.js';
 import {
   state, SAVE, PLAYER, maxTrion, atkTotal, saveGame, TRIGGER_SLOTS, SQUAD_MEMBERS,
 } from './save.js';
