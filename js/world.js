@@ -307,12 +307,16 @@ export class World {
       layout = this.buildCityArena(floor);
     } else if (mapOverride === 'residential') {
       layout = this.buildResidentialArena(floor);
+    } else if (mapOverride === 'residential_a') {
+      layout = this.buildResidentialAArena(floor);
     } else if (mapOverride === 'industrial') {
       layout = this.buildIndustrialArena(floor);
     } else if (floor === 0) {
       layout = this.buildBase();
-    } else if (floor % 3 === 0) {
+    } else if (floor % 4 === 0) {
       layout = this.buildIndustrialArena(floor);
+    } else if (floor % 3 === 0) {
+      layout = this.buildResidentialAArena(floor);
     } else if (floor % 2 === 0) {
       layout = this.buildResidentialArena(floor);
     } else {
@@ -959,6 +963,165 @@ export class World {
       new THREE.Vector3(-58, 19.5, -56),  // 北西工場3階屋上（スナイパー高台）
       new THREE.Vector3(58, 19.5, 56),    // 南東プラント3階屋上
       new THREE.Vector3(0, 13.0, 0)       // 中央プラント2階デッキ
+    ];
+    const rivalStart = candidateSpawns[(floor - 1) % candidateSpawns.length].clone();
+
+    return {
+      playerStart,
+      rivalStart,
+      spawnPos: playerStart,
+      enemySpawns: candidateSpawns
+    };
+  }
+  // ---- 新規マップ：住宅街A（220m × 220m 拡張・団地＆高層ビル隣接版） ----
+  buildResidentialAArena(floor) {
+    this.portalLocked = true;
+
+    // 昼下がり〜クリアな市街地スカイ
+    const clearSky = 0x162235;
+    this.scene.background = new THREE.Color(clearSky);
+    if (this.scene.fog) {
+      this.scene.fog.color.setHex(clearSky);
+    }
+
+    const arenaHalf = 110; // 220m × 220m（工業地区と同サイズ）
+    const wallH = 16;
+    const wallMat = this.sharedMats.wall;
+    const towerMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.35, roughness: 0.45 });
+    const tankMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 });
+    const parkGrassMat = new THREE.MeshStandardMaterial({ color: 0x263829, roughness: 0.85 });
+
+    // 外周バリア壁
+    this.addSolidBox(0, wallH / 2, -arenaHalf, arenaHalf * 2, wallH, 1.5, wallMat);
+    this.addSolidBox(0, wallH / 2, arenaHalf, arenaHalf * 2, wallH, 1.5, wallMat);
+    this.addSolidBox(-arenaHalf, wallH / 2, 0, 1.5, wallH, arenaHalf * 2, wallMat);
+    this.addSolidBox(arenaHalf, wallH / 2, 0, 1.5, wallH, arenaHalf * 2, wallMat);
+
+    // =========================================================
+    // 1. 北〜中央エリア（z = -96m ～ +22m）：密集戸建て住宅街（計64棟）＋コンビニ1棟
+    // =========================================================
+    const housePalette = [0xe2e8f0, 0xcbd5e1, 0xd6d3d1, 0x94a3b8];
+    const roofPalette = [0x1e293b, 0x334155, 0x3f2e3e, 0x1e3a5f];
+
+    // 6ブロック × 各10棟（5列 × 2行）＝ 計60棟
+    const blockOrigins = [
+      { bx: -92, bz: -88 }, // 北西ブロック
+      { bx: 16,  bz: -88 }, // 北東ブロック
+      { bx: -92, bz: -44 }, // 中北西ブロック
+      { bx: 16,  bz: -44 }, // 中北東ブロック
+      { bx: -92, bz: 0 },   // 南西ブロック
+      { bx: 16,  bz: 0 }    // 南東ブロック
+    ];
+
+    let houseIdx = 0;
+    blockOrigins.forEach((blk, bIdx) => {
+      for (let row = 0; row < 2; row++) {
+        for (let col = 0; col < 5; col++) {
+          const hx = blk.bx + col * 16.5;
+          const hz = blk.bz + row * 15.5;
+          // 北中央コンビニ (0, -76) と干渉する位置を回避
+          if (Math.abs(hx) < 13 && hz < -60) continue;
+
+          const stories = (row + col + bIdx) % 2 === 0 ? 2 : 1;
+          const w = stories === 2 ? 9.2 : 8.4;
+          const d = stories === 2 ? 8.2 : 7.5;
+          const wc = housePalette[houseIdx % housePalette.length];
+          const rc = roofPalette[(houseIdx + bIdx) % roofPalette.length];
+          this.buildClosedHouse(hx, hz, w, d, stories, wc, rc);
+          houseIdx++;
+        }
+      }
+    });
+
+    // 中央大通り沿いランドマーク2階建て住宅（4棟）
+    this.buildClosedHouse(-36, -38, 9.8, 8.8, 2, 0xe2e8f0, 0x1e3a5f);
+    this.buildClosedHouse(36, -38, 9.8, 8.8, 2, 0xe2e8f0, 0x1e3a5f);
+    this.buildClosedHouse(-20, 18, 9.2, 8.2, 2, 0xcbd5e1, 0x334155);
+    this.buildClosedHouse(20, 18, 9.2, 8.2, 2, 0xcbd5e1, 0x334155);
+
+    // 北中央・角地コンビニ店舗（進入可能2階建て：13.0m）
+    this.buildEnterableBuilding(0, -76, 2, 20, false);
+
+    // =========================================================
+    // 2. 南側中段エリア（z = +54m）：中層団地3棟＆連絡橋ネットワーク
+    // =========================================================
+    this.buildEnterableBuilding(-64, 54, 3, 24, false); // 西側・中層団地A棟（3F: 19.5m）
+    this.buildEnterableBuilding(0, 54, 3, 24, false);   // 中央・中層団地B棟（3F: 19.5m）
+    this.buildEnterableBuilding(64, 54, 3, 24, false);  // 東側・中層団地C棟（3F: 19.5m）
+
+    // 団地A・B・C棟を東西に結ぶ高架連絡橋（地上13.0m）
+    this.buildSkyBridge(-52, 54, -12, 54, 13.0, 3.8);
+    this.buildSkyBridge(12, 54, 52, 54, 13.0, 3.8);
+
+    // =========================================================
+    // 3. 南端エリア（z = +88m）：高層ビル2棟＆南北連絡橋・ポケットパーク
+    // =========================================================
+    this.buildEnterableBuilding(-64, 88, 4, 26, false); // 南西・高層オフィスビル（4F: 26.0m）
+    this.buildEnterableBuilding(64, 88, 4, 26, true);   // 南東・高層商業ビル（4F吹き抜け: 26.0m）
+
+    // 中層団地（z=54）と高層ビル（z=88）を南北に結ぶ連絡橋（地上13.0m）
+    this.buildSkyBridge(-64, 66, -64, 75, 13.0, 3.8);
+    this.buildSkyBridge(64, 66, 64, 75, 13.0, 3.8);
+
+    // 団地前ポケットパーク＆給水塔（(-32, 74) / (32, 74)）
+    [-32, 32].forEach((px) => {
+      const parkLawn = new THREE.Mesh(new THREE.PlaneGeometry(24, 16), parkGrassMat);
+      parkLawn.rotation.x = -Math.PI / 2;
+      parkLawn.position.set(px, 0.03, 74);
+      this.scene.add(parkLawn);
+      this.dungeonMeshes.push(parkLawn);
+
+      // 給水塔（鉄骨脚＋貯水タンク：高さ10.5m）
+      this.addSolidBox(px, 3.8, 74, 3.6, 7.6, 3.6, towerMat);
+      this.addSolidBox(px, 9.1, 74, 4.8, 3.0, 4.8, tankMat);
+
+      // 公園周囲の生垣・ベンチ（破壊可能遮蔽物）
+      this.addDestructibleProp(px - 7, 0.7, 68, 5.0, 1.4, 0.8, 0x3f6212, 45);
+      this.addDestructibleProp(px + 7, 0.7, 80, 5.0, 1.4, 0.8, 0x3f6212, 45);
+    });
+
+    // =========================================================
+    // 4. 幹線道路の路上駐車車両・自販機・ガードレール遮蔽物
+    // =========================================================
+    const roadCars = [
+      { x: -7.0, z: -52, rot: true,  col: 0x334155 },
+      { x: 7.0,  z: -32, rot: true,  col: 0x1e3a8a },
+      { x: -7.0, z: -8,  rot: true,  col: 0x475569 },
+      { x: 7.0,  z: 14,  rot: true,  col: 0x0f172a },
+      { x: -55,  z: -58, rot: false, col: 0x1e293b },
+      { x: 55,   z: -58, rot: false, col: 0x334155 },
+      { x: -55,  z: -14, rot: false, col: 0x475569 },
+      { x: 55,   z: -14, rot: false, col: 0x1e3a8a },
+      { x: -34,  z: 30,  rot: false, col: 0x334155 },
+      { x: 34,   z: 30,  rot: false, col: 0x0f172a }
+    ];
+    roadCars.forEach((c) => this.addDestructibleCar(c.x, c.z, c.rot, c.col));
+
+    // 角地の自動販売機
+    [
+      [-12, -58, 0x0ea5e9], [12, -58, 0xef4444],
+      [-12, -14, 0x38bdf8], [12, -14, 0x0ea5e9],
+      [-18, 34,  0xef4444], [18, 34,  0x38bdf8],
+      [-46, 72,  0x0ea5e9], [46, 72,  0xef4444]
+    ].forEach(([vx, vz, vc]) => this.addVendingMachine(vx, vz, vc));
+
+    // 南側幹線道路沿いガードレール
+    [-82, -46, -16, 16, 46, 82].forEach((gx) => {
+      this.addGuardRail(gx, 36.5, true);
+    });
+
+    this.createPortal(0, 1.8, -98, true);
+
+    const playerStart = new THREE.Vector3(0, 0, 94);
+    const candidateSpawns = [
+      new THREE.Vector3(0, 0, -88),       // 北側大通り最奥
+      new THREE.Vector3(-84, 0, -58),     // 北西住宅街
+      new THREE.Vector3(84, 0, -58),      // 北東住宅街
+      new THREE.Vector3(-84, 0, -14),     // 中央西住宅街
+      new THREE.Vector3(84, 0, -14),      // 中央東住宅街
+      new THREE.Vector3(-64, 19.5, 54),   // 西側中層団地A棟屋上
+      new THREE.Vector3(64, 19.5, 54),    // 東側中層団地C棟屋上
+      new THREE.Vector3(64, 26.0, 88)     // 南東高層商業ビル4F屋上（スナイパー高台）
     ];
     const rivalStart = candidateSpawns[(floor - 1) % candidateSpawns.length].clone();
 
