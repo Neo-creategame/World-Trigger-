@@ -334,7 +334,6 @@ function openTrainingRoomModal() {
         <h2 style="margin:0 0 8px; color:#38bdf8; font-size:20px;">🎯 ボーダー訓練室（模擬戦設定）</h2>
         <p style="margin:0 0 18px; font-size:13px; color:#94a3b8;">フィールド環境と対戦AI編成を選択して模擬戦を開始します。</p>
 
-        // モード選択UI内にボタンを追加
         <button id="start-rank-battle-btn" class="act-btn primary" style="background:linear-gradient(90deg,#0284c7,#0ea5e9); margin-top:8px; width:100%;">
           🏆 B級ランク戦 出撃（3人×4チーム・12人乱戦 / 5分）
         </button>
@@ -375,14 +374,12 @@ function openTrainingRoomModal() {
     const rankBtn = document.getElementById('start-rank-battle-btn');
     if (rankBtn) {
       rankBtn.addEventListener('click', () => {
-        const mapSel = document.getElementById('train-map-select');
-        const tierSel = document.getElementById('train-tier-select');
-        const mapId = mapSel ? mapSel.value : 'industrial';
-        const rankTier = tierSel ? Number(tierSel.value) : 3;
-
-        ui.closeModal();
+        const mapId = document.getElementById('tr-map-select').value;
+        const rankTier = parseInt(document.getElementById('tr-rank-select').value, 10) || 3;
+        modal.style.display = 'none';
         startFourTeamRankBattle(mapId, rankTier);
       });
+    }
     }
 
     document.getElementById('tr-start-btn').onclick = () => {
@@ -409,22 +406,21 @@ function openTrainingRoomModal() {
 
 window.addEventListener('open-training-room', openTrainingRoomModal);
 function startFourTeamRankBattle(mapId = 'industrial', rankTier = 3) {
-  // プレイヤー状態をリセット（観戦モード解除・モデル再表示・トリオン全快）
+  currentFloor = rankTier;
   player.isSpectating = false;
   player.spectateIndex = 0;
   if (player.model) player.model.visible = true;
   player.trion = maxTrion();
 
-  // マップ生成＆プレイヤー配置
-  const spawnData = world.buildMap(mapId);
-  const pStart = (spawnData && spawnData.playerStart) ? spawnData.playerStart : new THREE.Vector3(0, 0, 88);
+  // 既存の訓練室と同じマップ構築メソッドを使用
+  const layout = world.buildFloor(rankTier, mapId);
+  const pStart = layout.playerStart || new THREE.Vector3(0, 0, 88);
   player.root.position.copy(pStart);
-  player.vel.set(0, 0, 0);
+  player.velocityY = 0;
+  renderer.shadowMap.needsUpdate = true;
 
   // 4チーム（3人×4＝12人）スポーン
-  const eSpawns = (spawnData && spawnData.enemySpawns) ? spawnData.enemySpawns : [];
-  enemyManager.spawnFourTeamRankMatch(eSpawns, pStart, rankTier, (sortedTeams, isTimeUp) => {
-    // 試合終了時の報酬計算＆基地帰還セットアップ
+  enemyManager.spawnFourTeamRankMatch(layout.enemySpawns || [], pStart, rankTier, (sortedTeams, isTimeUp) => {
     const myTeam = sortedTeams.find((t) => t.id === 0) || { points: 0 };
     const myRank = sortedTeams.findIndex((t) => t.id === 0) + 1;
     const rankBonus = [800, 450, 250, 120][myRank - 1] || 120;
@@ -441,16 +437,15 @@ function startFourTeamRankBattle(mapId = 'industrial', rankTier = 3) {
     }
     saveGame();
 
-    ui.onReturnBase = () => {
+    uiManager.onReturnBase = () => {
       player.isSpectating = false;
       if (player.model) player.model.visible = true;
       player.trion = maxTrion();
       enemyManager.clearAll();
-      world.buildBase();
-      player.root.position.set(0, 0, 14);
+      enterFloor(0);
     };
 
-    ui.showRankMatchResult(sortedTeams, isTimeUp, rewardPts, rewardExp);
+    uiManager.showRankMatchResult(sortedTeams, isTimeUp, rewardPts, rewardExp);
   });
 
   if (document.body.requestPointerLock) {
@@ -477,10 +472,8 @@ function animate() {
     enemyManager.update(worldDt, player);
     player.update(dt);
   }
-  updateHud();
-  updateRankHud();
-
   updateHud(now);
+  uiManager.updateRankHud();
   renderer.render(scene, camera);
 }
 
