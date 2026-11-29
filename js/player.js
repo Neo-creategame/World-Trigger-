@@ -985,6 +985,7 @@ export class Player {
         let nearest = null;
         let minD = 999;
         for (const e of this.enemyManager.enemies) {
+          if (e.hp <= 0 || e.teamId === 0) continue; // 味方(teamId===0)を除外
           const d = e.root.position.distanceTo(p.mesh.position);
           if (d < minD) { minD = d; nearest = e; }
         }
@@ -1001,7 +1002,7 @@ export class Player {
       let hitTarget = false;
 
       for (const enemy of [...this.enemyManager.enemies]) {
-        if (p.hitSet.has(enemy)) continue;
+        if (p.hitSet.has(enemy) || enemy.teamId === 0) continue;
         const hitR = 0.85 * enemy.scale;
         if (Math.hypot(p.mesh.position.x - enemy.root.position.x, p.mesh.position.z - enemy.root.position.z) < hitR &&
             p.mesh.position.y >= 0 && p.mesh.position.y <= 2.3 * enemy.scale) {
