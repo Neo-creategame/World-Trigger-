@@ -1296,6 +1296,11 @@ export class Player {
       }
     }
     const focus = focusBase.clone().add(new THREE.Vector3(0, 1.55, 0));
+    const dir = new THREE.Vector3(
+      Math.sin(this.yaw) * Math.cos(this.pitch),
+      Math.sin(this.pitch),
+      Math.cos(this.yaw) * Math.cos(this.pitch)
+    ).normalize();
 
     let desiredPos;
     if (this.zoomLevel > 0) {
