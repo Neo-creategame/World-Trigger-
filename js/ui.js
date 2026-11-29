@@ -85,9 +85,20 @@ export class UIManager {
   }
 
   closeModal() {
+    const wasRankResult = this.activeModal === 'rank_result';
     this.activeModal = null;
     this.modalOverlay.classList.add('hidden');
     saveGame();
+
+    if (wasRankResult) {
+      if (this.onReturnBase) {
+        this.onReturnBase();
+      } else {
+        window.dispatchEvent(new CustomEvent('warp-floor', { detail: { floor: 0, isBoss: false } }));
+      }
+      return;
+    }
+
     try {
       document.body.requestPointerLock?.()?.catch?.(() => {});
     } catch (e) {}
@@ -826,6 +837,7 @@ export class UIManager {
     if (!this.enemyManager.isRankBattle) {
       panel.classList.add('hidden');
       panel.style.display = 'none';
+      if (specEl) specEl.classList.add('hidden');
       if (feedEl) feedEl.innerHTML = '';
       return;
     }
@@ -880,6 +892,14 @@ export class UIManager {
     }
   }
   showRankMatchResult(sortedTeams, isTimeUp, rewardPts, rewardExp) {
+    // ランク戦終了時点でスペクテイター状態とバナーを即解除
+    if (this.player) {
+      this.player.isSpectating = false;
+      if (this.player.model) this.player.model.visible = true;
+    }
+    const specEl = document.getElementById('spectate-banner');
+    if (specEl) specEl.classList.add('hidden');
+
     this.activeModal = 'rank_result';
     this.modalTitle.textContent = isTimeUp ? '⏱️ B級ランク戦 終了（タイムアップ判定）' : '🏆 B級ランク戦 決着！';
     const myRank = sortedTeams.findIndex((t) => t.id === 0) + 1;
@@ -912,7 +932,7 @@ export class UIManager {
       </div>
     `;
 
-    const overlayEl = this.modalOverlay || this.modal || document.getElementById('modal-overlay');
+    const overlayEl = this.modalOverlay || document.getElementById('modal-overlay');
     if (overlayEl) overlayEl.classList.remove('hidden');
     if (document.pointerLockElement) document.exitPointerLock();
 
@@ -920,7 +940,11 @@ export class UIManager {
     if (closeBtn) {
       closeBtn.addEventListener('click', () => {
         this.closeModal();
-        if (this.onReturnBase) this.onReturnBase();
+        if (this.onReturnBase) {
+          this.onReturnBase();
+        } else {
+          window.dispatchEvent(new CustomEvent('warp-floor', { detail: { floor: 0, isBoss: false } }));
+        }
       });
     }
   }
