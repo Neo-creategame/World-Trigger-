@@ -911,7 +911,8 @@ export class UIManager {
       </div>
     `;
 
-    this.overlay.classList.remove('hidden');
+    const overlayEl = this.modalOverlay || this.modal || document.getElementById('modal-overlay');
+    if (overlayEl) overlayEl.classList.remove('hidden');
     if (document.pointerLockElement) document.exitPointerLock();
 
     const closeBtn = document.getElementById('rank-result-close-btn');
