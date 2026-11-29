@@ -1331,7 +1331,16 @@ export class EnemyManager {
     let best = null;
     let bestScore = -Infinity;
 
+   
+    const visionMult = this.world.envVisionMult || 1.0;
     for (const c of candidates) {
+      const dist = aPos.distanceTo(c.pos);
+      const hasLOS = this.world.hasLineOfSight(aPos, c.pos);
+
+      // 夜間・濃霧・雨天による最大視認距離制限
+      const maxDetectDist = (c.bagworm ? 14 : 85) * visionMult;
+      if (!hasLOS && dist > maxDetectDist * 0.5) continue;
+      if (dist > maxDetectDist) continue;
       const dist = aPos.distanceTo(c.pos);
       const hasLOS = this.world.hasLineOfSight(aPos, c.pos);
 
