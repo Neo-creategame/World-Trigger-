@@ -1232,7 +1232,6 @@ export class Player {
       moveVec.copy(this.dodgeDir).multiplyScalar(0.42);
     } else {
       const dir = this.getInputMoveDirection();
-      const dir = this.getInputMoveDirection();
       if (dir.lengthSq() > 0) {
         const spdMult = (TRIGGER_SLOTS.normal === 'scorpion') ? 1.18 : 1.0;
         moveVec.copy(dir).multiplyScalar(BASE_MOVE_SPEED * spdMult);
