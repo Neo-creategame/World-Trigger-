@@ -204,7 +204,7 @@ export class UIManager {
     if (this.baseTab === 'trigger') contentHtml = this.renderTriggerTab();
     else if (this.baseTab === 'gacha') contentHtml = this.renderGachaTab();
     else if (this.baseTab === 'supply') contentHtml = this.renderSupplyTab();
-    else if (this.baseTab === 'supply') contentHtml = this.renderSupplyTab();
+    else if (this.baseTab === 'squad') contentHtml = this.renderSquadTab();
 
     this.modalBody.innerHTML = `
       <div class="town-header">
