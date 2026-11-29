@@ -39,6 +39,22 @@
     </div>
   </div>
 </div>
+<!-- 4チームB級ランク戦専用HUD（ランク戦中のみ表示） -->
+    <div id="rank-hud-panel" class="hidden" style="position:fixed; top:12px; left:50%; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:6px; pointer-events:none; z-index:20;">
+      <div style="display:flex; align-items:center; gap:10px; background:rgba(13,18,28,0.86); border:1px solid rgba(0,255,255,0.45); border-radius:8px; padding:6px 14px; font-size:12px; color:#fff; box-shadow:0 4px 16px rgba(0,0,0,0.5);">
+        <div id="rank-timer" style="font-size:16px; font-weight:bold; color:#ffd36a; min-width:52px; text-align:center;">05:00</div>
+        <div id="rank-scoreboard" style="display:flex; gap:10px; align-items:center;"></div>
+        <div id="rank-order-badge" style="background:rgba(0,255,255,0.16); border:1px solid #00ffff; color:#00ffff; padding:2px 8px; border-radius:4px; font-weight:bold;">
+          [G] 指示: 自律
+        </div>
+      </div>
+      <div id="spectate-banner" class="hidden" style="background:rgba(220,38,38,0.85); color:#fff; padding:4px 14px; border-radius:999px; font-size:12px; font-weight:bold;">
+        📡 スペクテイターモード観戦中（左/右クリック または A/Dキーで視点切替）
+      </div>
+    </div>
+
+    <!-- 右上キルログ（ベイルアウト速報） -->
+    <div id="rank-killfeed" style="position:fixed; top:68px; right:16px; display:flex; flex-direction:column; gap:4px; align-items:flex-end; pointer-events:none; z-index:20;"></div>
 
 <!-- 施設・転送ゲート接近時のインタラクト表示 -->
 <div id="interact-prompt" class="hidden">[F] 実行</div>
