@@ -12,9 +12,9 @@ const RIVAL_ARCHETYPES = [
     visorColor: 0x00ffff,
     trionMult: 1.0,
     powerMult: 1.15,
-    speed: 0.155,
+    speed: 0.185,
     preferredDist: 3.4,
-    aiReaction: 0.72
+    aiReaction: 0.88
   },
   {
     role: 'shooter',
@@ -24,9 +24,9 @@ const RIVAL_ARCHETYPES = [
     visorColor: 0xffd36a,
     trionMult: 1.25,
     powerMult: 1.05,
-    speed: 0.135,
+    speed: 0.165,
     preferredDist: 14.0,
-    aiReaction: 0.78
+    aiReaction: 0.90
   },
   {
     role: 'sniper',
@@ -36,9 +36,9 @@ const RIVAL_ARCHETYPES = [
     visorColor: 0xff4444,
     trionMult: 0.95,
     powerMult: 1.45,
-    speed: 0.13,
+    speed: 0.145,
     preferredDist: 34.0,
-    aiReaction: 0.85
+    aiReaction: 0.95
   },
   {
     role: 'allrounder',
@@ -48,9 +48,9 @@ const RIVAL_ARCHETYPES = [
     visorColor: 0x00ffff,
     trionMult: 1.15,
     powerMult: 1.10,
-    speed: 0.145,
+    speed: 0.195,
     preferredDist: 8.5,
-    aiReaction: 0.82
+    aiReaction: 0.90
   }
 ];
 
@@ -611,7 +611,10 @@ export class EnemyManager {
     }
 
     agent.aiDecisionTimer -= dt;
-    const hasLOS = this.world.hasLineOfSight(aPos, targetPos);
+    if (agent.cachedLOS === undefined || agent.aiDecisionTimer <= 0) {
+      agent.cachedLOS = this.world.hasLineOfSight(aPos, targetPos);
+    }
+    const hasLOS = agent.cachedLOS;
 
     if (agent.aiDecisionTimer <= 0) {
       agent.aiDecisionTimer = 0.35 + Math.random() * 0.25;
@@ -696,34 +699,53 @@ export class EnemyManager {
     }
 
     // サブトリガー
-    if (now >= agent.cdSub && agent.aiTrion >= 40) {
-      if (agent.role === 'attacker' && dist <= 8.5) {
-        agent.aiTrion -= 40;
-        agent.cdSub = now + 4800;
-        agent.aiState = 'windup';
-        agent.windupTimer = 0.42;
-        agent.pendingSkill = 'senku';
-        return;
-      }
-      if (agent.role === 'shooter' && dist >= 7.0 && dist <= 26.0) {
-        agent.aiTrion -= 45;
-        agent.cdSub = now + 4500;
-        agent.aiState = 'windup';
-        agent.windupTimer = 0.45;
-        agent.pendingSkill = Math.random() < 0.5 ? 'viper' : 'meteora';
-        return;
-      }
-      if (agent.role === 'allrounder' && dist <= 18.0) {
-        agent.aiTrion -= 40;
-        agent.cdSub = now + 4600;
-        if (dist <= 6.5) {
-          this.spawnAgentEscudo(agent, dirHoriz);
-        } else {
-          agent.aiState = 'windup';
-          agent.windupTimer = 0.4;
-          agent.pendingSkill = 'hound';
+    if (now >= agent.cdNormal) {
+      if (agent.role !== 'shooter' && dist <= 4.0) {
+        agent.cdNormal = now + 540; // 攻撃間隔短縮
+        this.swingAgentBlade(agent);
+
+        const arc = new THREE.Mesh(
+          new THREE.RingGeometry(1.4, 4.0, 20, 1, -Math.PI * 0.35, Math.PI * 0.7),
+          new THREE.MeshBasicMaterial({ color: agent.color, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+        );
+        arc.position.copy(agent.root.position).add(new THREE.Vector3(0, 1.1, 0));
+        arc.rotation.x = -Math.PI / 2;
+        arc.rotation.z = -agent.root.rotation.y + Math.PI / 2;
+        this.scene.add(arc);
+        this.fxMeshes.push({ mesh: arc, life: 0.18, maxLife: 0.18 });
+
+        // 正しいターゲット（プレイヤーまたは敵チームAI）に近接ダメージ
+        if (combatTarget && combatTarget.isPlayer && this.playerRef) {
+          if (this.playerRef.root.position.distanceTo(agent.root.position) <= 4.2) {
+            this.playerRef.receiveEnemyAttack(agent.atk, agent.root.position);
+          }
+        } else if (combatTarget && combatTarget.entity && combatTarget.entity.hp > 0) {
+          if (combatTarget.entity.root.position.distanceTo(agent.root.position) <= 4.2) {
+            this.damageEnemy(combatTarget.entity, agent.atk, {
+              color: agent.color,
+              attackerTeamId: agent.teamId ?? 1,
+              attackerName: agent.name
+            });
+          }
         }
-        return;
+      } else if (dist <= 34.0 && agent.aiTrion >= 8) {
+        agent.aiTrion -= 8;
+        agent.cdNormal = now + (agent.role === 'shooter' ? 680 : 1000);
+        const snapTargetPos = pPos.clone(); // 発射時のターゲット座標を保持
+        this.chargeAndFireAgentCube(agent, agent.color, (origin) => {
+          // ターゲットの移動先を少し予測した偏差照準
+          const livePos = (combatTarget && combatTarget.entity && (combatTarget.isPlayer ? this.playerRef?.root.position : combatTarget.entity.root?.position)) || snapTargetPos;
+          const targetHead = livePos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 1.15, (Math.random() - 0.5) * 0.6));
+          const aimDir = targetHead.sub(origin).normalize();
+          const burstCount = agent.role === 'shooter' ? 5 : 3;
+          for (let i = 0; i < burstCount; i++) {
+            setTimeout(() => {
+              if (agent.hp > 0) {
+                this.fireAgentOrb(agent, origin, aimDir, 0.92, 0.65, { radius: 0.16, color: agent.color });
+              }
+            }, i * 55);
+          }
+        });
       }
     }
 
@@ -877,26 +899,45 @@ export class EnemyManager {
     this.enemyProjectiles = this.enemyProjectiles.filter((p) => {
       p.life -= dt;
       if (p.homing) {
-        const target = pPos.clone().add(new THREE.Vector3(0, 1.1, 0));
-        const toT = target.sub(p.mesh.position).normalize();
-        const spd = p.vel.length();
-        p.vel.lerp(toT.multiplyScalar(spd), 0.085).normalize().multiplyScalar(spd);
+        let bestTargetPos = null;
+        let minD = 999;
+        // 敵チームの弾ならプレイヤーも候補に入れる
+        if (p.attackerTeamId !== 0 && player && player.trion > 0 && !player.isSpectating) {
+          const dp = pPos.distanceTo(p.mesh.position);
+          if (dp < minD) { minD = dp; bestTargetPos = pPos; }
+        }
+        for (const e of this.enemies) {
+          if (e.hp <= 0 || (e.teamId ?? 1) === p.attackerTeamId) continue;
+          const de = e.root.position.distanceTo(p.mesh.position);
+          if (de < minD) { minD = de; bestTargetPos = e.root.position; }
+        }
+        if (bestTargetPos) {
+          const target = bestTargetPos.clone().add(new THREE.Vector3(0, 1.1, 0));
+          const toT = target.sub(p.mesh.position).normalize();
+          const spd = p.vel.length();
+          p.vel.lerp(toT.multiplyScalar(spd), 0.12).normalize().multiplyScalar(spd);
+        }
       }
       p.mesh.position.add(p.vel);
 
-      const dPlayer = p.mesh.position.distanceTo(pPos.clone().add(new THREE.Vector3(0, 1.1, 0)));
-      if (dPlayer < (p.isExplosive ? 2.4 : 0.85)) {
-        if (p.isExplosive) {
-          this.world.spawnHitSpark(p.mesh.position, 0xff4500);
+      // プレイヤーへの命中判定（自軍AIの弾はプレイヤーに当たらない）
+      if (p.attackerTeamId !== 0 && !player.isSpectating) {
+        const dPlayer = p.mesh.position.distanceTo(pPos.clone().add(new THREE.Vector3(0, 1.1, 0)));
+        if (dPlayer < (p.isExplosive ? 2.4 : 0.85)) {
+          if (p.isExplosive) {
+            this.world.spawnHitSpark(p.mesh.position, 0xff4500);
+          }
+          player.receiveEnemyAttack(p.atk, p.mesh.position);
+          this.scene.remove(p.mesh);
+          return false;
         }
-        player.receiveEnemyAttack(p.atk, p.mesh.position);
-        this.scene.remove(p.mesh);
-        return false;
       }
 
+      // AIエージェントへの命中判定（同チームは貫通）
       let hitAgent = false;
       for (const targetAgent of [...this.enemies]) {
         if (targetAgent === p.shooterAgent || targetAgent.hp <= 0) continue;
+        if ((targetAgent.teamId ?? 1) === p.attackerTeamId) continue;
         const dAgent = p.mesh.position.distanceTo(targetAgent.root.position.clone().add(new THREE.Vector3(0, 1.1, 0)));
         if (dAgent < (p.isExplosive ? 2.4 : 0.85)) {
           if (p.isExplosive) this.world.spawnHitSpark(p.mesh.position, 0xff4500);
@@ -911,9 +952,10 @@ export class EnemyManager {
         }
       }
       if (hitAgent) return false;
-      
-      // 破壊可能オブジェクト（車・自販機・エスクード等）への着弾判定
-      for (const wall of this.world.walls) {
+
+      // 破壊可能オブジェクト（車・自販機・エスクード等）への着弾判定（周辺グリッドのみ検索）
+      const nearbyWalls = this.world.queryNearbyWalls(p.mesh.position.x, p.mesh.position.z, 2.5);
+      for (const wall of nearbyWalls) {
         const hx = wall.userData.halfX || 0.8;
         const hy = wall.userData.halfY || 0.8;
         const hz = wall.userData.halfZ || 0.8;
@@ -927,7 +969,7 @@ export class EnemyManager {
           } else {
             this.world.spawnHitSpark(p.mesh.position, 0x00ffff, 5);
           }
-          if (p.isExplosive && p.mesh.position.distanceTo(pPos) <= 3.5) {
+          if (p.isExplosive && p.attackerTeamId !== 0 && p.mesh.position.distanceTo(pPos) <= 3.5) {
             player.receiveEnemyAttack(Math.round(p.atk * 0.7), p.mesh.position);
           }
           this.scene.remove(p.mesh);
@@ -1020,22 +1062,19 @@ export class EnemyManager {
       { id: 3, name: 'D隊（東モデル）', color: '#a855f7', hex: 0xa855f7, points: 0, alive: 3 }
     ];
 
-    const spawns = (enemySpawns && enemySpawns.length >= 4)
-      ? enemySpawns
-      : [
-          new THREE.Vector3(0, 0, -88),
-          new THREE.Vector3(-84, 0, -20),
-          new THREE.Vector3(84, 0, -20)
-        ];
+    let spawnCursor = 0;
+    const takeNextSpawn = () => {
+      const pt = enemySpawns[spawnCursor % enemySpawns.length] || new THREE.Vector3(0, 0, 0);
+      spawnCursor++;
+      return pt;
+    };
 
-    // 自軍（teamId: 0）の味方2名（SQUAD_MEMBERSカスタム反映）をスポーン
-    SQUAD_MEMBERS.forEach((m, idx) => {
+    // 自軍（teamId: 0）の味方2名も個別ランダム座標へ転送
+    SQUAD_MEMBERS.forEach((m) => {
       const arch = RIVAL_ARCHETYPES.find((a) => a.role === m.role) || RIVAL_ARCHETYPES[0];
       const maxHp = allyMaxTrion(m);
-      const atk = Math.round(allyAtkTotal(m) * 0.34);
-      const offsetAngle = (idx === 0 ? -1 : 1) * 0.8;
-      const sx = playerStart.x + Math.sin(offsetAngle) * 4.5;
-      const sz = playerStart.z - Math.cos(offsetAngle) * 4.5;
+      const atk = Math.round(allyAtkTotal(m) * 0.65);
+      const sp = takeNextSpawn();
 
       this.createRivalAgent({
         name: m.name,
@@ -1043,9 +1082,9 @@ export class EnemyManager {
         teamId: 0,
         teamColorHex: 0x00ffff,
         customSlots: { ...m.slots },
-        x: sx,
-        y: playerStart.y || 0,
-        z: sz,
+        x: sp.x,
+        y: sp.y || 0,
+        z: sp.z,
         color: 0x00ffff,
         visorColor: 0x00ffff,
         scale: 1.0,
@@ -1056,12 +1095,12 @@ export class EnemyManager {
         atk,
         speed: arch.speed,
         preferredDist: arch.preferredDist,
-        aiReaction: 0.85,
+        aiReaction: 0.90,
         floor: rankTier
       });
     });
 
-    // 敵3チーム（teamId: 1, 2, 3 各3人＝計9人）を分散スポーン
+    // 敵3チーム（計9名）も1人ずつ個別ランダム座標へ転送
     const teamPresets = [
       ['shooter', 'attacker', 'allrounder'],
       ['attacker', 'shooter', 'sniper'],
@@ -1069,26 +1108,23 @@ export class EnemyManager {
     ];
 
     for (let tId = 1; tId <= 3; tId++) {
-      const basePos = spawns[(tId - 1) % spawns.length];
       const roles = teamPresets[tId - 1];
-      roles.forEach((role, mIdx) => {
+      roles.forEach((role) => {
         const arch = RIVAL_ARCHETYPES.find((a) => a.role === role) || RIVAL_ARCHETYPES[0];
         const tierIdx = Math.min(arch.names.length - 1, Math.floor((rankTier - 1) / 4));
-        const baseTrion = 300 + (rankTier - 1) * 90;
+        const baseTrion = 340 + (rankTier - 1) * 95;
         const maxHp = Math.round(baseTrion * arch.trionMult);
-        const atk = Math.round((22 + (rankTier - 1) * 5) * arch.powerMult);
-
-        const px = basePos.x + (mIdx - 1) * 4.2;
-        const pz = basePos.z + (mIdx % 2 === 0 ? 2.5 : -2.5);
+        const atk = Math.round((26 + (rankTier - 1) * 5) * arch.powerMult);
+        const sp = takeNextSpawn();
 
         this.createRivalAgent({
           name: `${this.teams[tId].name.slice(0, 2)}・${arch.names[tierIdx].split('・')[1] || arch.title}`,
           role,
           teamId: tId,
           teamColorHex: this.teams[tId].hex,
-          x: px,
-          y: basePos.y || 0,
-          z: pz,
+          x: sp.x,
+          y: sp.y || 0,
+          z: sp.z,
           color: this.teams[tId].hex,
           visorColor: arch.visorColor,
           scale: 1.0,
@@ -1099,7 +1135,7 @@ export class EnemyManager {
           atk,
           speed: arch.speed,
           preferredDist: arch.preferredDist,
-          aiReaction: Math.min(0.95, arch.aiReaction + rankTier * 0.015),
+          aiReaction: Math.min(0.96, arch.aiReaction + rankTier * 0.015),
           floor: rankTier
         });
       });
