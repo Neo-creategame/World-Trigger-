@@ -61,6 +61,8 @@ export const state = {
   exsGauge: 0,
   ownedTriggers: {
     kogetsu: 1,
+    scorpion: 1,
+    mantis: 1,
     asteroid: 1,
     bagworm: 1,
     shield: 1,
