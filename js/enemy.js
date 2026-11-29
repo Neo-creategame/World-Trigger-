@@ -106,12 +106,19 @@ export class EnemyManager {
     const maxHp = Math.round(baseTrion * arch.trionMult);
     const atk = Math.round((24 + (floor - 1) * 5) * arch.powerMult);
 
-    // スナイパーの場合は高所屋上（北西ビル屋上）からスタートさせる
-    const spawnPos = arch.role === 'sniper'
-      ? (floor % 2 === 0
-          ? new THREE.Vector3(-34, 6.0, -32)
-          : new THREE.Vector3(-34, 19.5, -32))
-      : rivalStart.clone();
+    // スナイパーの場合は各マップの高所屋上からスタートさせる
+    let spawnPos = rivalStart.clone();
+    if (arch.role === 'sniper') {
+      if (floor % 4 === 0) {
+        spawnPos = new THREE.Vector3(-58, 19.5, -56); // 工業地区：北西第1工場3F屋上
+      } else if (floor % 4 === 3) {
+        spawnPos = new THREE.Vector3(64, 26.0, 88);   // 住宅街A：南東高層商業ビル4F屋上
+      } else if (floor % 4 === 2) {
+        spawnPos = new THREE.Vector3(-34, 9.2, -32);  // 夕暮れの住宅街：ランドマーク2F屋根
+      } else {
+        spawnPos = new THREE.Vector3(-48, 19.5, -48); // 市街地：北西ビル3F屋上
+      }
+    }
 
     const rival = this.createRivalAgent({
       name: rivalName,
