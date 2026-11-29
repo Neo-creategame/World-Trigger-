@@ -477,8 +477,8 @@ function animate() {
     enemyManager.update(worldDt, player);
     player.update(dt);
   }
-  ui.updateHud();
-  ui.updateRankHud();
+  updateHud();
+  updateRankHud();
 
   updateHud(now);
   renderer.render(scene, camera);
