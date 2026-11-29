@@ -411,15 +411,19 @@ function startFourTeamRankBattle(mapId = 'industrial', rankTier = 3) {
   if (player.model) player.model.visible = true;
   player.trion = maxTrion();
 
-  // 既存の訓練室と同じマップ構築メソッドを使用
   const layout = world.buildFloor(rankTier, mapId);
-  const pStart = layout.playerStart || new THREE.Vector3(0, 0, 88);
+  // 全員バラバラのランダム転送座標12個を生成
+  const randomSpawns = world.generateRandomTransferPoints(12, mapId);
+
+  // 0番目をプレイヤーの転送位置に設定（ランダムな方角を向かせる）
+  const pStart = randomSpawns[0];
   player.root.position.copy(pStart);
+  player.yaw = Math.random() * Math.PI * 2;
   player.velocityY = 0;
   renderer.shadowMap.needsUpdate = true;
 
-  // 4チーム（3人×4＝12人）スポーン
-  enemyManager.spawnFourTeamRankMatch(layout.enemySpawns || [], pStart, rankTier, (sortedTeams, isTimeUp) => {
+  // 残りの11個（randomSpawns.slice(1)）を味方2名＋敵9名に1人ずつ割り当て
+  enemyManager.spawnFourTeamRankMatch(randomSpawns.slice(1), pStart, rankTier, (sortedTeams, isTimeUp) => {
     const myTeam = sortedTeams.find((t) => t.id === 0) || { points: 0 };
     const myRank = sortedTeams.findIndex((t) => t.id === 0) + 1;
     const rankBonus = [800, 450, 250, 120][myRank - 1] || 120;
