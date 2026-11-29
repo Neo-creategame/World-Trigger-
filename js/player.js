@@ -120,11 +120,26 @@ export class Player {
     this.rifleMesh.visible = false;
     this.model.add(this.rifleMesh);
 
-    // 集中シールド（正面一点の小型高耐久パネル）
-    this.focusedShieldMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.35, 1.55, 0.12),
-      new THREE.MeshBasicMaterial({ color: 0x00ffff, transparent: true, opacity: 0.55 })
+    // 集中シールド（原作準拠の正六角形エネルギーパネル＋発光フレーム）
+    this.focusedShieldMesh = new THREE.Group();
+    const hexGeo = new THREE.CylinderGeometry(0.88, 0.88, 0.06, 6);
+    hexGeo.rotateX(Math.PI / 2); // 円柱の底面（六角形）を正面（Z軸方向）に向ける
+
+    const panelMesh = new THREE.Mesh(
+      hexGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x00ffff,
+        transparent: true,
+        opacity: 0.36,
+        depthWrite: false
+      })
     );
+    const frameMesh = new THREE.LineSegments(
+      new THREE.EdgesGeometry(hexGeo),
+      new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.95 })
+    );
+    this.focusedShieldMesh.add(panelMesh);
+    this.focusedShieldMesh.add(frameMesh);
     this.focusedShieldMesh.position.set(0, 1.25, -1.15);
     this.focusedShieldMesh.visible = false;
     this.root.add(this.focusedShieldMesh);
@@ -354,12 +369,6 @@ export class Player {
         this.world.spawnHitSpark(this.root.position.clone().add(new THREE.Vector3(0, 1.2, 0)), 0x00ffff);
       }
     }
-
-    // シールドトリガー展開中のダメージ軽減
-    /*if (now < this.trionShieldUntil && this.trionShieldReduce > 0) {
-      dmg = Math.max(1, Math.round(dmg * (1 - this.trionShieldReduce)));
-      this.world.spawnHitSpark(this.root.position.clone().add(new THREE.Vector3(0, 1.2, 0)), 0x00ffff);
-    }*/
     
 
     this.trion = Math.max(0, this.trion - dmg);
@@ -630,17 +639,55 @@ export class Player {
       });
       this.onToast('🛡️ エスクード展開！');
     } else if (id === 'shield') {
-      this.trionShieldUntil = now + 3800 + Math.min(2000, (lv - 1) * 250);
+      const duration = 3800 + Math.min(2000, (lv - 1) * 250);
+      this.trionShieldUntil = now + duration;
+      this.focusedShieldUntil = now + duration;
       this.trionShieldReduce = Math.min(0.75, 0.45 + (lv - 1) * 0.04);
+
       if (!this.shieldBubbleMesh) {
-        this.shieldBubbleMesh = new THREE.Mesh(
-          new THREE.IcosahedronGeometry(1.35, 1),
-          new THREE.MeshBasicMaterial({ color: 0x00ffff, wireframe: true, transparent: true, opacity: 0.45 })
-        );
+        this.shieldBubbleMesh = new THREE.Group();
+
+        const tileGeo = new THREE.CylinderGeometry(0.62, 0.62, 0.05, 6);
+        tileGeo.rotateX(Math.PI / 2);
+        const tileMat = new THREE.MeshBasicMaterial({
+          color: 0x00ffff,
+          transparent: true,
+          opacity: 0.24,
+          depthWrite: false
+        });
+        const tileEdgeGeo = new THREE.EdgesGeometry(tileGeo);
+        const tileEdgeMat = new THREE.LineBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.85
+        });
+
+        // 中段6枚（全周囲360度）＋上段4枚（斜め上方向カバー）の計10枚の六角形パネルを配置
+        const radius = 1.28;
+        for (let i = 0; i < 6; i++) {
+          const ang = (i / 6) * Math.PI * 2;
+          const tile = new THREE.Mesh(tileGeo, tileMat);
+          tile.add(new THREE.LineSegments(tileEdgeGeo, tileEdgeMat));
+          tile.position.set(Math.sin(ang) * radius, 0.0, Math.cos(ang) * radius);
+          tile.lookAt(0, 0, 0);
+          this.shieldBubbleMesh.add(tile);
+        }
+        for (let i = 0; i < 4; i++) {
+          const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+          const tile = new THREE.Mesh(tileGeo, tileMat);
+          tile.add(new THREE.LineSegments(tileEdgeGeo, tileEdgeMat));
+          tile.position.set(Math.sin(ang) * (radius * 0.78), 0.78, Math.cos(ang) * (radius * 0.78));
+          tile.lookAt(0, 0, 0);
+          this.shieldBubbleMesh.add(tile);
+        }
+
         this.shieldBubbleMesh.position.y = 1.1;
         this.root.add(this.shieldBubbleMesh);
       }
-      const modeName = this.shieldMode === 'focused' ? '集中（正面完全防御）' : `広域（被ダメ${Math.round(this.trionShieldReduce * 100)}%軽減）`;
+
+      const modeName = this.shieldMode === 'focused'
+        ? '集中（正面完全防御）'
+        : `広域（被ダメ${Math.round(this.trionShieldReduce * 100)}%軽減）`;
       this.onToast(`🛡️ シールド展開：【${modeName}】（[V]で切替）`);
     } else if (id === 'bagworm') {
       this.toggleBagworm();
@@ -1084,30 +1131,31 @@ export class Player {
         this.trion = Math.min(mTrion, this.trion + heal);
       }
     }
-    // シールドの描写
+    // シールドの描写（集中モード＝正面パネル / 広域モード＝全周囲ドーム）
+    const shieldActive = now < this.trionShieldUntil;
     if (this.focusedShieldMesh) {
-      if (now < this.focusedShieldUntil) {
+      if (shieldActive && this.shieldMode === 'focused') {
         this.focusedShieldMesh.visible = true;
         this.focusedShieldMesh.position.set(
           -Math.sin(this.yaw) * 1.15,
-          1.25,
+          1.25 - Math.sin(this.pitch) * 0.45,
           -Math.cos(this.yaw) * 1.15
         );
-        this.focusedShieldMesh.rotation.y = this.yaw;
+        this.focusedShieldMesh.rotation.set(this.pitch * 0.5, this.yaw, 0, 'YXZ');
       } else {
         this.focusedShieldMesh.visible = false;
       }
     }
 
-    // シールドトリガー視覚効果の更新
     if (this.shieldBubbleMesh) {
-      if (now < this.trionShieldUntil) {
+      if (shieldActive && this.shieldMode === 'wide') {
         this.shieldBubbleMesh.visible = true;
-        this.shieldBubbleMesh.rotation.y += dt * 2.5;
+        this.shieldBubbleMesh.rotation.y += dt * 2.2;
       } else {
         this.shieldBubbleMesh.visible = false;
       }
     }
+
 
     const prevY = this.root.position.y;
     let moveVec = new THREE.Vector3();
