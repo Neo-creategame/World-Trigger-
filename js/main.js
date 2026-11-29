@@ -172,7 +172,10 @@ function updateHud(now) {
   const mTrion = maxTrion();
   if (player.trion > mTrion) player.trion = mTrion;
 
-  floorSpan.textContent = currentFloor === 0 ? '0 (ボーダー本部基地)' : `Rank.${currentFloor} 市街地模擬戦`;
+  const floorMapNames = ['市街地商業ビル', '夕暮れの住宅街＆河川敷', '住宅街A（団地＆高層ビル）', '工業地区プラント'];
+  floorSpan.textContent = currentFloor === 0
+    ? '0 (ボーダー本部基地)'
+    : `Rank.${currentFloor} ${floorMapNames[(currentFloor - 1) % 4]}`;
   enemyCountSpan.textContent = enemyManager.enemies.length;
 
   const boss = enemyManager.activeBoss;
@@ -334,6 +337,7 @@ function openTrainingRoomModal() {
         <label style="display:block; font-size:13px; margin-bottom:6px; color:#7dd3fc;">■ 模擬戦フィールド選択</label>
         <select id="tr-map-select" style="width:100%; padding:10px; margin-bottom:14px; background:#1e293b; color:#fff; border:1px solid #475569; border-radius:6px; font-size:14px;">
           <option value="industrial">🏭 工業地区（220m×220m・大型プラント＆高架パイプ・チーム戦向け）</option>
+          <option value="residential_a">🏘️ 住宅街A（220m×220m・戸建て64棟＆中層団地・高層ビル隣接）</option>
           <option value="residential">🌇 夕暮れの住宅街（184m×184m・1階4.6m住宅52棟＆河川敷）</option>
           <option value="city">🏙️ 商業オフィスビル街（184m×184m・多層ビル9棟＆連絡橋）</option>
         </select>
@@ -380,7 +384,7 @@ function openTrainingRoomModal() {
       // 訓練室AIスポーン
       enemyManager.spawnTrainingMatch(layout.enemySpawns, count, rankTier);
 
-      const mapNames = { industrial: '工業地区', residential: '夕暮れの住宅街', city: '商業ビル街' };
+      const mapNames = { industrial: '工業地区', residential_a: '住宅街A（団地＆高層ビル）', residential: '夕暮れの住宅街', city: '商業ビル街' };
       showToast(`🎯 訓練開始：【${mapNames[mapId]}】敵AI ${count}機 転送完了！`);
     };
   }
