@@ -1130,4 +1130,74 @@ export class EnemyManager {
       if (this.onRankMatchEnd) this.onRankMatchEnd(sorted, this.rankTimeLeft <= 0);
     }
   }
+  // ---- 4チーム乱戦用：AIのターゲット優先度選定（視線LOS・距離・残トリオン・集中援護指示） ----
+  selectTargetForAgent(agent, player) {
+    const aPos = agent.root.position;
+    const myTeam = agent.teamId ?? 1;
+    const candidates = [];
+
+    // 1. プレイヤー（敵チームから見たターゲット）
+    if (myTeam !== 0 && player && player.trion > 0 && !player.isSpectating) {
+      candidates.push({
+        pos: player.root.position,
+        entity: player,
+        isPlayer: true,
+        hpRatio: player.trion / Math.max(1, player.maxTrion || 300),
+        bagworm: !!player.bagwormActive
+      });
+    }
+
+    // 2. 他の全AIエージェント（別チームのみ）
+    for (const other of this.enemies) {
+      if (other === agent || other.hp <= 0) continue;
+      if ((other.teamId ?? 1) === myTeam) continue;
+      candidates.push({
+        pos: other.root.position,
+        entity: other,
+        isPlayer: false,
+        hpRatio: other.hp / Math.max(1, other.maxHp || 300),
+        bagworm: !!other.bagwormActive
+      });
+    }
+
+    if (candidates.length === 0) return null;
+
+    // 味方AI（teamId === 0）に「集中援護（focus）」指示が出ている場合、プレイヤーに一番近い敵を最優先
+    if (myTeam === 0 && this.squadOrder === 'focus' && player && player.trion > 0 && !player.isSpectating) {
+      let focusTarget = null;
+      let minPlayerDist = Infinity;
+      for (const c of candidates) {
+        const dFromPlayer = c.pos.distanceTo(player.root.position);
+        if (dFromPlayer < minPlayerDist && dFromPlayer < 65) {
+          minPlayerDist = dFromPlayer;
+          focusTarget = c;
+        }
+      }
+      if (focusTarget) return focusTarget;
+    }
+
+    // スコアリング（視線が通っている敵・近距離・残トリオンが少ない敵を優先）
+    let best = null;
+    let bestScore = -Infinity;
+
+    for (const c of candidates) {
+      const dist = aPos.distanceTo(c.pos);
+      const hasLOS = this.world.hasLineOfSight(aPos, c.pos);
+
+      // バッグワーム展開中かつ視線が通っていない遠距離の敵は索敵しにくい
+      if (c.bagworm && !hasLOS && dist > 14) continue;
+
+      let score = 100 - dist * 1.1;
+      if (hasLOS) score += 45;
+      score += (1 - c.hpRatio) * 30; // 手負いの敵を優先して落とす
+      if (agent.role === 'sniper' && dist >= 18 && dist <= 75 && hasLOS) score += 35;
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = c;
+      }
+    }
+
+    return best || candidates[0];
+  }
 }
