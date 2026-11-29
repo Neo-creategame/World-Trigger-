@@ -67,6 +67,9 @@ export class Player {
     this.buildCharacterModel();
     this.syncTriggerVisual();
     this.bindInputs();
+    // スペクテイターモード（観戦カメラ）状態
+    this.isSpectating = false;
+    this.spectateIndex = 0;
   }
 
   buildCharacterModel() {
@@ -252,8 +255,16 @@ export class Player {
   bindInputs() {
     window.addEventListener('keydown', (e) => {
       if (this.isUiOpen()) return;
-      this.keys[e.code] = true;
+      this.keys[e.code] = true;　
 
+      if (this.isSpectating) {
+        if (e.code === 'KeyA' || e.code === 'ArrowLeft') this.cycleSpectateTarget(-1);
+        if (e.code === 'KeyD' || e.code === 'ArrowRight') this.cycleSpectateTarget(1);
+        return;
+      }
+      if (e.code === 'KeyG' && this.enemyManager.isRankBattle) {
+        this.enemyManager.cycleSquadOrder();
+      }
       if (e.code === 'Space' && this.onGround) {
         this.velocityY = JUMP_POWER;
         this.onGround = false;
@@ -291,6 +302,11 @@ export class Player {
 
     window.addEventListener('mousedown', (e) => {
       if (this.isUiOpen() || document.pointerLockElement !== document.body) return;
+      if (this.isSpectating) {
+        if (e.button === 0) this.cycleSpectateTarget(1);
+        if (e.button === 2) this.cycleSpectateTarget(-1);
+        return;
+      }
       if (e.button === 0) this.triggerAttack();
       if (e.button === 2) this.triggerQSkill();
     });
@@ -389,8 +405,16 @@ export class Player {
     }
   }
 
+  cycleSpectateTarget(step = 1) {
+    const aliveList = this.enemyManager.enemies.filter((e) => e.hp > 0);
+    if (aliveList.length === 0) return;
+    this.spectateIndex = (this.spectateIndex + step + aliveList.length) % aliveList.length;
+    const target = aliveList[this.spectateIndex];
+    if (target) {
+      this.onToast(`🎥 観戦視点切替：${target.name}`);
+    }
+  }
   triggerBailout() {
-    // 光の柱（ベイルアウトエフェクト）生成
     const beam = new THREE.Mesh(
       new THREE.CylinderGeometry(0.9, 0.9, 30, 16),
       new THREE.MeshBasicMaterial({ color: 0x00ffff, transparent: true, opacity: 0.85 })
@@ -398,6 +422,19 @@ export class Player {
     beam.position.set(this.root.position.x, 15, this.root.position.z);
     this.scene.add(beam);
     this.slashEffects.push({ mesh: beam, life: 0.7, maxLife: 0.7 });
+
+    // 4チームランク戦中であれば基地へ戻らずスペクテイターモードへ移行
+    if (this.enemyManager.isRankBattle) {
+      this.trion = 0;
+      this.isSpectating = true;
+      this.spectateIndex = 0;
+      this.zoomLevel = 0;
+      if (this.model) this.model.visible = false;
+      this.onToast('📡 ベイルアウト！スペクテイターモードへ移行（クリック/A・Dで視点切替）');
+      this.enemyManager.pushKillFeed('📡 プレイヤーがベイルアウトしました', '#00ffff');
+      this.enemyManager.checkRankBattleEnd(false);
+      return;
+    }
 
     this.trion = maxTrion();
     this.onBailout();
@@ -1116,6 +1153,12 @@ export class Player {
   }
 
   update(dt) {
+    this.maxTrionCached = maxTrion();
+    if (this.isSpectating) {
+      this.updateProjectiles();
+      this.updateCamera(dt);
+      return;
+    }
     const now = performance.now();
     if (this.model) this.model.visible = this.zoomLevel === 0;
     if (now > this.comboResetTimer) this.comboStep = 0;
@@ -1244,12 +1287,15 @@ export class Player {
       this.camera.updateProjectionMatrix();
     }
 
-    const focus = this.root.position.clone().add(new THREE.Vector3(0, 1.55, 0));
-    const dir = new THREE.Vector3(
-      Math.sin(this.yaw) * Math.cos(this.pitch),
-      Math.sin(this.pitch),
-      Math.cos(this.yaw) * Math.cos(this.pitch)
-    ).normalize();
+    let focusBase = this.root.position;
+    if (this.isSpectating) {
+      const aliveList = this.enemyManager.enemies.filter((e) => e.hp > 0);
+      if (aliveList.length > 0) {
+        const target = aliveList[this.spectateIndex % aliveList.length];
+        focusBase = target.root.position;
+      }
+    }
+    const focus = focusBase.clone().add(new THREE.Vector3(0, 1.55, 0));
 
     let desiredPos;
     if (this.zoomLevel > 0) {
