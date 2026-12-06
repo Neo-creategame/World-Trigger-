@@ -822,7 +822,7 @@ export class World {
           const d = stories === 2 ? 8.2 : 7.5;
           const wc = housePalette[houseIdx % housePalette.length];
           const rc = roofPalette[(houseIdx + bIdx) % roofPalette.length];
-          this.buildClosedHouse(hx, hz, w, d, stories, wc, rc);
+          this.buildClosedHouse(hx, hz, w, d, stories, wc, rc, bankH);
           houseIdx++;
         }
       }
