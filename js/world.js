@@ -711,9 +711,12 @@ export class World {
     const roofMat = new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.5 });
     const trimMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 });
 
+    // 本体（必ず baseY + wallH / 2 にする）
     this.addSolidBox(cx, baseY + wallH / 2, cz, w, wallH, d, houseWallMat);
+    // 屋根
     this.addSolidBox(cx, baseY + wallH + 0.18, cz, w + 0.6, 0.36, d + 0.6, roofMat);
 
+    // 2階建ての場合は屋上パラペット＆ペントハウスを追加
     if (stories === 2) {
       const pY = baseY + wallH + 0.55;
       this.addSolidBox(cx, pY, cz - d / 2 - 0.15, w + 0.6, 0.4, 0.25, trimMat, {}, false);
@@ -721,6 +724,7 @@ export class World {
       this.addSolidBox(cx - w * 0.25, baseY + wallH + 0.8, cz, 1.4, 0.9, 1.0, trimMat, {}, false);
     }
 
+    // 庭のブロック塀（破壊可能プロップ）
     const fenceOffsetZ = d / 2 + 1.1;
     this.addDestructibleProp(cx - w * 0.28, baseY + 0.65, cz + fenceOffsetZ, w * 0.42, 1.3, 0.3, 0x94a3b8, 45);
     this.addDestructibleProp(cx + w * 0.28, baseY + 0.65, cz + fenceOffsetZ, w * 0.42, 1.3, 0.3, 0x94a3b8, 45);
