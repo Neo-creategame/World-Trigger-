@@ -22,6 +22,7 @@ export class World {
     this.dungeonMeshes = [];
     this.interactables = [];
     this.jumpPads = [];
+    this.escudoWalls = [];
 
     this.portalMesh = null;
     this.portalRing = null;
@@ -285,6 +286,7 @@ export class World {
     this.spatialGrid.clear();
     this.interactables = [];
     this.jumpPads = [];
+    this.escudoWalls = [];
 
     if (this.portalMesh) {
       this.scene.remove(this.portalMesh);
@@ -427,6 +429,65 @@ export class World {
     this.destructibles.push(collider);
     this.registerWallToGrid(collider);
     return collider;
+  }
+  // ---- エスクード（Vキー：任意角度・幅4.2m × 高さ3.6m × 厚み0.65m の瞬間盾壁） ----
+  spawnEscudoWall(x, groundY, z, yaw, hp = 260) {
+    const width = 4.2;
+    const height = 3.6;
+    const depth = 0.65;
+
+    // 空間グリッド・破壊・着地判定用の水平バウンディング半径を回転角から算出
+    const cos = Math.abs(Math.cos(yaw));
+    const sin = Math.abs(Math.sin(yaw));
+    const halfX = (width * cos + depth * sin) * 0.5;
+    const halfZ = (width * sin + depth * cos) * 0.5;
+    const halfY = height * 0.5;
+
+    const geo = new THREE.BoxGeometry(width, height, depth);
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.35,
+      roughness: 0.25,
+      metalness: 0.1
+    });
+
+    const mesh = new THREE.Mesh(geo, mat);
+    // 最初は地面下に埋まった状態から瞬時に隆起させる
+    mesh.position.set(x, groundY - halfY, z);
+    mesh.rotation.y = yaw;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+
+    // 輪郭発光エッジ
+    const edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(geo),
+      new THREE.LineBasicMaterial({ color: 0x00ffff })
+    );
+    mesh.add(edges);
+
+    mesh.userData = {
+      isInstancedProxy: false,
+      isEscudo: true,
+      halfX,
+      halfY,
+      halfZ,
+      destructible: true,
+      hp,
+      maxHp: hp,
+      targetY: groundY + halfY,
+      riseProgress: 0
+    };
+
+    this.scene.add(mesh);
+    this.walls.push(mesh);
+    this.destructibles.push(mesh);
+    this.dungeonMeshes.push(mesh);
+    this.escudoWalls.push(mesh);
+    this.registerWallToGrid(mesh);
+
+    this.spawnHitSpark(new THREE.Vector3(x, groundY + 0.3, z), 0x00ffff, 12);
+    return mesh;
   }
   // ---- 建物の外壁・仕切り壁を約2m×2mの破壊可能パネル単位に分割して配置 ----
   addDestructibleWallGrid(cx, cy, cz, w, h, d, hp = 65, colorHex = 0xe2e8f0) {
@@ -1480,6 +1541,19 @@ export class World {
   }
 
   update(dt, player) {
+    for (let i = this.escudoWalls.length - 1; i >= 0; i--) {
+    const ew = this.escudoWalls[i];
+    if (!ew.parent || ew.userData.hp <= 0) {
+      this.escudoWalls.splice(i, 1);
+      continue;
+    }
+    if (ew.userData.riseProgress < 1) {
+      ew.userData.riseProgress = Math.min(1, ew.userData.riseProgress + dt * 7.5); // 約0.13秒で完全隆起
+      const ease = 1 - Math.pow(1 - ew.userData.riseProgress, 3);
+      const startY = ew.userData.targetY - ew.userData.halfY * 2;
+      ew.position.y = THREE.MathUtils.lerp(startY, ew.userData.targetY, ease);
+    }
+  }
     if (this.rainSystem && player && player.root) {
       this.rainSystem.position.x = player.root.position.x;
       this.rainSystem.position.z = player.root.position.z;
