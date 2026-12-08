@@ -292,6 +292,10 @@ function updateHud(now) {
     }
   }
 
+  const compLeft = Math.max(0, player.nextCompositeTime - now);
+  const compType = player.getEquippedCompositeType();
+  const compNames = { gimlet: 'ギムレット', salamander: 'サラマンダー', tomahawk: 'トマホーク' };
+
   if (now < slowMoUntil) statusSpan.textContent = '⚡ 緊急回避スロー';
   else if (now < player.dodgeUntil) statusSpan.textContent = 'ステップ移動中';
   else if (now < player.trionShieldUntil) {
@@ -300,7 +304,13 @@ function updateHud(now) {
       : '🌐 シールド【広域】(Vで切替)';
   } else if (player.bagwormActive) statusSpan.textContent = '🧥 バッグワーム隠密中';
   else if (player.zoomLevel > 0) statusSpan.textContent = '🎯 スコープ照準中';
-  else statusSpan.textContent = '戦闘待機';
+  else if (compType) {
+    statusSpan.textContent = compLeft > 0
+      ? `合成弾CD: ${(compLeft / 1000).toFixed(1)}s`
+      : `戦闘待機 [C:${compNames[compType]}]`;
+  } else {
+    statusSpan.textContent = '戦闘待機';
+  }
 
   uiManager.updateMinimap(currentFloor);
 }
