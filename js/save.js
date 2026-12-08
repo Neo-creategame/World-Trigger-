@@ -65,6 +65,7 @@ export const state = {
     mantis: 1,
     asteroid: 1,
     bagworm: 1,
+    escudo: 1,
     shield: 1,
     egret: 1,
     ibis: 1
