@@ -290,7 +290,7 @@ export class Player {
           const labels = ['解除', '2.0倍', '4.0倍', '6.0倍'];
           this.onToast(`🎯 スコープ倍率: ${labels[this.zoomLevel]}`);
         } else {
-          this.onToast('🎯 スコープズームは「イーグレット」装備中に [C] キーで使用可能');
+          this.triggerCompositeShot();
         }
       }
     });
