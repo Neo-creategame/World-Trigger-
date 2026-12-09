@@ -1193,35 +1193,36 @@ export class Player {
       }
 
       const expired = hitTarget || traveled >= p.maxDist || p.mesh.position.y <= 0;
-      if (p.isMeteoraBomb || p.isCompositeBomb) {
-      const r = p.blastRadius || 4.0;
-      this.addCameraShake(p.isCompositeBomb ? 0.26 : 0.14, p.isCompositeBomb ? 0.18 : 0.10);
+      if (expired) {
+        if (p.isMeteoraBomb || p.isCompositeBomb) {
+          const r = p.blastRadius || 4.0;
+          this.addCameraShake(p.isCompositeBomb ? 0.26 : 0.14, p.isCompositeBomb ? 0.18 : 0.10);
 
-      const blastMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(r * 0.72, 14, 14),
-        new THREE.MeshBasicMaterial({ color: p.color || 0xff5500, transparent: true, opacity: 0.8 })
-      );
-      blastMesh.position.copy(p.mesh.position);
-      this.scene.add(blastMesh);
-      this.slashEffects.push({ mesh: blastMesh, life: 0.28, maxLife: 0.28 });
+          const blastMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(r * 0.72, 14, 14),
+            new THREE.MeshBasicMaterial({ color: p.color || 0xff5500, transparent: true, opacity: 0.8 })
+          );
+          blastMesh.position.copy(p.mesh.position);
+          this.scene.add(blastMesh);
+          this.slashEffects.push({ mesh: blastMesh, life: 0.28, maxLife: 0.28 });
 
-      for (const e of [...this.enemyManager.enemies]) {
-        if (e.teamId === 0) continue;
-        if (e.root.position.distanceTo(p.mesh.position) <= r) {
-          this.enemyManager.damageEnemy(e, Math.round(p.dmg * 0.9), {
-            color: p.color || 0xff4500,
-            isCrit: true,
-            stunMs: 800,
-            attackCategory: 'skill'
-          });
+          for (const e of [...this.enemyManager.enemies]) {
+            if (e.teamId === 0) continue;
+            if (e.root.position.distanceTo(p.mesh.position) <= r) {
+              this.enemyManager.damageEnemy(e, Math.round(p.dmg * 0.9), {
+                color: p.color || 0xff4500,
+                isCrit: true,
+                stunMs: 800,
+                attackCategory: 'skill'
+              });
+            }
+          }
+          for (const box of [...this.world.destructibles]) {
+            if (box.position.distanceTo(p.mesh.position) <= r) {
+              this.world.damageBlock(box, p.dmg);
+            }
+          }
         }
-      }
-      for (const box of [...this.world.destructibles]) {
-        if (box.position.distanceTo(p.mesh.position) <= r) {
-          this.world.damageBlock(box, p.dmg);
-        }
-      }
-    }
         this.world.spawnHitSpark(p.mesh.position, p.color);
         this.scene.remove(p.mesh);
         p.mesh.geometry.dispose();
