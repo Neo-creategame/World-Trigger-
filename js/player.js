@@ -55,6 +55,7 @@ export class Player {
     this.nextSkillTime = 0;
     this.nextQTime = 0;
     this.nextOptTimes = [0, 0, 0];
+    this.nextCompositeTime = 0;
     this.nextDodgeTime = 0;
     this.dodgeUntil = 0;
     this.invulnUntil = 0;
@@ -356,7 +357,127 @@ export class Player {
     }
     this.onNextFloor();
   }
+  // ==========================================
+  // Vキー：エスクード（瞬間盾壁生成トリガー）
+  // ==========================================
+  triggerQuickEscudo() {
+    const now = performance.now();
+    if (now < this.nextEscudoTime || now < this.dodgeUntil) return;
 
+    const cost = 45;
+    if (!this.consumeTrion(cost)) return;
+
+    this.nextEscudoTime = now + 6000; // クールタイム 6.0秒
+    this.model.rotation.y = this.yaw;
+
+    const yaw = this.model.rotation.y;
+    const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
+    const spawnPos = this.root.position.clone().addScaledVector(forward, 3.2);
+    const groundY = this.world.getGroundHeightAt(spawnPos.x, spawnPos.z, this.root.position.y + 1.0);
+
+    this.world.spawnEscudoWall(spawnPos.x, groundY, spawnPos.z, yaw, 260);
+    this.addCameraShake(0.14, 0.10);
+    this.onToast('🛡️ エスクード展開！（HP 260）');
+    this.enemyManager.onPlayerSkillUsed(this.root.position);
+  }
+  // ==========================================
+  // Cキー：合成弾（コンポジット）システム
+  // ==========================================
+  getEquippedCompositeType() {
+    const equipped = new Set(Object.values(TRIGGER_SLOTS).filter(Boolean));
+    const hasAst = equipped.has('asteroid');
+    const hasHnd = equipped.has('hound');
+    const hasMet = equipped.has('meteora');
+    const hasVip = equipped.has('viper');
+
+    if (hasAst && hasHnd) return 'gimlet';     // アステロイド ＋ ハウンド
+    if (hasMet && hasHnd) return 'salamander'; // メテオラ ＋ ハウンド
+    if (hasVip && hasMet) return 'tomahawk';   // バイパー ＋ メテオラ
+    return null;
+  }
+
+  triggerCompositeShot() {
+    const now = performance.now();
+    if (now < this.nextCompositeTime || now < this.dodgeUntil) return;
+
+    const compType = this.getEquippedCompositeType();
+    if (!compType) {
+      this.onToast('⚠️ 合成弾条件未達（装備スロットに指定の弾トリガー2種が必要）');
+      return;
+    }
+
+    const specMap = {
+      gimlet:     { name: 'ギムレット（徹甲合成弾）', cost: 55, cd: 7000, color: 0x38bdf8 },
+      salamander: { name: 'サラマンダー（誘導炸裂弾）', cost: 70, cd: 8500, color: 0xff5500 },
+      tomahawk:   { name: 'トマホーク（変化炸裂弾）', cost: 65, cd: 8000, color: 0xa855f7 }
+    };
+    const spec = specMap[compType];
+    if (!this.consumeTrion(spec.cost)) return;
+
+    this.nextCompositeTime = now + spec.cd;
+    this.model.rotation.y = this.yaw;
+    this.enemyManager.onPlayerSkillUsed(this.root.position);
+
+    const baseDmg = Math.round(atkTotal() * 1.45);
+    this.onToast(`💠 合成弾発動：【${spec.name}】！`);
+    this.addCameraShake(0.20, 0.14);
+
+    // 2つのトリオンキューブ合成演出後に発射
+    this.chargeAndFireTrionCube(spec.color, 'right', (cubePos) => {
+      if (this.trion <= 0) return;
+
+      if (compType === 'gimlet') {
+        // 1. ギムレット：弾速1.6倍の3連徹甲弾（シールド貫通・直接ダメージ）
+        for (let i = 0; i < 3; i++) {
+          setTimeout(() => {
+            if (this.trion <= 0) return;
+            this.fireProjectile(0, Math.round(baseDmg * 0.95), 0x38bdf8, {
+              originPos: cubePos,
+              projRadius: 0.16,
+              speedOverride: 1.6,
+              maxDist: 55,
+              ignoreShield: true,
+              wallDmgMult: 2.0,
+              attackCategory: 'skill'
+            });
+          }, i * 65);
+        }
+      } else if (compType === 'salamander') {
+        // 2. サラマンダー：敵を追尾する大型弾2発＋半径5.5m広範囲大爆発
+        [-0.14, 0.14].forEach((offset) => {
+          this.fireProjectile(offset, Math.round(baseDmg * 1.25), 0xff4500, {
+            originPos: cubePos,
+            projRadius: 0.28,
+            speedOverride: 0.95,
+            homing: true,
+            homingStrength: 0.24,
+            isCompositeBomb: true,
+            blastRadius: 5.5,
+            maxDist: 52,
+            attackCategory: 'skill'
+          });
+        });
+      } else if (compType === 'tomahawk') {
+        // 3. トマホーク：左右に大きく湾曲して障害物を迂回＋半径5.0m炸裂爆風
+        [-1, 1].forEach((curveSign) => {
+          this.fireProjectile(curveSign * 0.42, Math.round(baseDmg * 1.2), 0xa855f7, {
+            originPos: cubePos,
+            projRadius: 0.25,
+            speedOverride: 0.92,
+            isTomahawkCurve: true,
+            curveSign,
+            curveTime: 0.55,
+            homing: true,
+            homingStrength: 0.26,
+            isCompositeBomb: true,
+            blastRadius: 5.0,
+            maxDist: 52,
+            attackCategory: 'skill'
+          });
+        });
+      }
+    });
+  }
   receiveEnemyAttack(rawAtk, attackerPos) {
     const now = performance.now();
     if (now < this.invulnUntil) return;
@@ -687,19 +808,15 @@ export class Player {
         this.velocityY = Math.max(baseBoost, this.velocityY * 0.25 + baseBoost);
       }
     } else if (id === 'escudo') {
-      const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)).normalize();
-      const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).normalize();
-      const baseCenter = this.root.position.clone().addScaledVector(forward, 3.2);
-      const wallHp = Math.round(maxTrion() * (0.45 + lv * 0.15));
+      const yaw = this.model.rotation.y;
+      const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
+      const spawnPos = this.root.position.clone().addScaledVector(forward, 3.2);
+      const groundY = this.world.getGroundHeightAt(spawnPos.x, spawnPos.z, this.root.position.y + 1.0);
+      const wallHp = Math.round(260 * (1 + (lv - 1) * 0.15));
 
-      [-1.7, 0, 1.7].forEach((offset) => {
-        const pos = baseCenter.clone().addScaledVector(right, offset);
-        if (!this.world.isBlockedForEntity(pos.x, pos.z, 0.6)) {
-          this.world.addDestructibleBlock(pos.x, 0.8, pos.z, 0x00ffff, wallHp);
-          this.world.addDestructibleBlock(pos.x, 2.4, pos.z, 0x00ffff, wallHp);
-        }
-      });
-      this.onToast('🛡️ エスクード展開！');
+      this.world.spawnEscudoWall(spawnPos.x, groundY, spawnPos.z, yaw, wallHp);
+      this.addCameraShake(0.14, 0.10);
+      this.onToast(`🛡️ エスクード展開！（耐久 ${wallHp}）`);
     } else if (id === 'shield') {
       const duration = 3800 + Math.min(2000, (lv - 1) * 250);
       this.trionShieldUntil = now + duration;
@@ -1006,7 +1123,14 @@ export class Player {
       } else if (p.isViperArc && p.arcUpTime > 0) {
         p.arcUpTime -= 0.016;
         p.vel.y -= 0.015;
-      } else if (p.homing && this.enemyManager.enemies.length > 0) {
+      }
+      if (p.isTomahawkCurve && p.curveTime > 0) {
+        p.curveTime -= 0.016;
+        // 発射直後は外側へ大きく膨らみ、中盤からターゲット方向へ回り込む
+        const turnRate = (p.curveTime > 0.28 ? -0.055 : 0.085) * p.curveSign;
+        p.vel.applyAxisAngle(new THREE.Vector3(0, 1, 0), turnRate);
+      }
+      if (p.homing && this.enemyManager.enemies.length > 0) {
         let nearest = null;
         let minD = 999;
         for (const e of this.enemyManager.enemies) {
@@ -1033,7 +1157,7 @@ export class Player {
             p.mesh.position.y >= 0 && p.mesh.position.y <= 2.3 * enemy.scale) {
           p.hitSet.add(enemy);
           this.enemyManager.damageEnemy(enemy, p.dmg, {
-            color: p.color, attackCategory: p.attackCategory, playerPos: this.root.position, playerRef: this
+            color: p.color, attackCategory: p.attackCategory, ignoreShield: !!p.ignoreShield, playerPos: this.root.position, playerRef: this
           });
           state.exsGauge = Math.min(EXS_GAUGE_MAX, state.exsGauge + 6);
           if (!p.pierce) { hitTarget = true; break; }
@@ -1069,32 +1193,35 @@ export class Player {
       }
 
       const expired = hitTarget || traveled >= p.maxDist || p.mesh.position.y <= 0;
-      if (expired) {
-        if (p.isMeteoraBomb) {
-          const r = p.blastRadius || 4.0;
-          this.addCameraShake(0.14, 0.10);
+      if (p.isMeteoraBomb || p.isCompositeBomb) {
+      const r = p.blastRadius || 4.0;
+      this.addCameraShake(p.isCompositeBomb ? 0.26 : 0.14, p.isCompositeBomb ? 0.18 : 0.10);
 
-          const blastMesh = new THREE.Mesh(
-            new THREE.SphereGeometry(r * 0.65, 12, 12),
-            new THREE.MeshBasicMaterial({ color: 0xff5500, transparent: true, opacity: 0.75 })
-          );
-          blastMesh.position.copy(p.mesh.position);
-          this.scene.add(blastMesh);
-          this.slashEffects.push({ mesh: blastMesh, life: 0.22, maxLife: 0.22 });
+      const blastMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(r * 0.72, 14, 14),
+        new THREE.MeshBasicMaterial({ color: p.color || 0xff5500, transparent: true, opacity: 0.8 })
+      );
+      blastMesh.position.copy(p.mesh.position);
+      this.scene.add(blastMesh);
+      this.slashEffects.push({ mesh: blastMesh, life: 0.28, maxLife: 0.28 });
 
-          for (const e of [...this.enemyManager.enemies]) {
-            if (e.root.position.distanceTo(p.mesh.position) <= r) {
-              this.enemyManager.damageEnemy(e, Math.round(p.dmg * 0.85), {
-                color: 0xff4500, isCrit: true, stunMs: 600, attackCategory: 'skill'
-              });
-            }
-          }
-          for (const box of [...this.world.destructibles]) {
-            if (box.position.distanceTo(p.mesh.position) <= r) {
-              this.world.damageBlock(box, p.dmg);
-            }
-          }
+      for (const e of [...this.enemyManager.enemies]) {
+        if (e.teamId === 0) continue;
+        if (e.root.position.distanceTo(p.mesh.position) <= r) {
+          this.enemyManager.damageEnemy(e, Math.round(p.dmg * 0.9), {
+            color: p.color || 0xff4500,
+            isCrit: true,
+            stunMs: 800,
+            attackCategory: 'skill'
+          });
         }
+      }
+      for (const box of [...this.world.destructibles]) {
+        if (box.position.distanceTo(p.mesh.position) <= r) {
+          this.world.damageBlock(box, p.dmg);
+        }
+      }
+    }
         this.world.spawnHitSpark(p.mesh.position, p.color);
         this.scene.remove(p.mesh);
         p.mesh.geometry.dispose();
