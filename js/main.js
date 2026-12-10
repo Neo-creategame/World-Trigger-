@@ -534,7 +534,7 @@ function startFourTeamRankBattle(mapId = 'industrial', rankTier = 3, timeOfDay =
 }
 // Tキーでシーズンランキング表を開閉
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'KeyT') {
+  if (e.code === 'KeyR') {
     const modal = document.getElementById('rank-season-modal');
     if (!modal) return;
     if (!modal.classList.contains('hidden')) {
