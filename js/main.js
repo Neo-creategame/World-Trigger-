@@ -7,6 +7,8 @@ import { expNeed, EXS_GAUGE_MAX, TRIGGER_LIST, } from './data.js';
 import {
   state, SAVE, PLAYER, maxTrion, atkTotal, saveGame, TRIGGER_SLOTS, SQUAD_MEMBERS,
 } from './save.js';
+import { RANK_CLASSES } from './data.js';
+import { ensureRankSeason } from './save.js';
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b0d12);
@@ -75,6 +77,39 @@ function spawnDamagePopup(worldPos, dmg, isCrit = false) {
   damageLayer.appendChild(el);
   setTimeout(() => el.remove(), 750);
 }
+function openRankSeasonModal() {
+  const rs = ensureRankSeason();
+  const cls = RANK_CLASSES.find((c) => c.id === rs.currentClass) || RANK_CLASSES[0];
+  document.getElementById('rank-season-title').textContent = `🏆 第${rs.seasonNumber}シーズン【${cls.name}】`;
+  document.getElementById('rank-season-round').textContent = rs.isPromotionMatch
+    ? '🔥 特別昇格戦（1本勝負）'
+    : `第 ${rs.round} / ${rs.maxRounds} 戦`;
+
+  const tbody = document.getElementById('rank-standings-body');
+  tbody.innerHTML = rs.standings.map((row, i) => {
+    const rank = i + 1;
+    const badge = rank <= 2 ? '⬆️昇格圏' : (rank === 3 ? '🔥昇格戦圏' : (rank >= 7 ? '⬇️降格圏' : ''));
+    const bg = row.isPlayer ? 'background: rgba(56,189,248,0.18); font-weight:bold; color:#fff;' : 'color:#e2e8f0;';
+    return `<tr style="border-bottom:1px solid #1e293b; ${bg}">
+      <td style="padding:7px;">${rank}位 <span style="font-size:11px; color:#facc15;">${badge}</span></td>
+      <td style="padding:7px;">${row.name}</td>
+      <td style="padding:7px; text-align:right; color:#38bdf8; font-weight:bold;">${row.pts} pt</td>
+      <td style="padding:7px; text-align:right;">${row.kills}</td>
+      <td style="padding:7px; text-align:right;">${row.survivals}</td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('rank-season-modal').classList.remove('hidden');
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+
+document.getElementById('btn-close-rank-modal')?.addEventListener('click', () => {
+  document.getElementById('rank-season-modal').classList.add('hidden');
+});
+document.getElementById('btn-start-rank-season-match')?.addEventListener('click', () => {
+  document.getElementById('rank-season-modal').classList.add('hidden');
+  startRankBattle(); // 既存のランク戦開始処理を呼び出し
+});
 
 let currentFloor = 0;
 let slowMoUntil = 0;
