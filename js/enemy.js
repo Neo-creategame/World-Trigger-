@@ -550,8 +550,6 @@ export class EnemyManager {
 
       if (killerTeam && killerTeamId !== victimTeamId) {
         killerTeam.points += 1;
-        if (killerTeam && killerTeamId !== victimTeamId) {
-        killerTeam.points += 1;
         killerTeam.kills = (killerTeam.kills || 0) + 1;
         this.pushKillFeed(
           `💥 [${killerTeam.name.slice(0, 2)}] ${killerInfo.attackerName} → ${enemy.name} ベイルアウト (+1 PT)`,
