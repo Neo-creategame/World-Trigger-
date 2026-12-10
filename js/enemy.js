@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { EXP_PER_KILL, expNeed, pointsFor, EXS_GAUGE_MAX } from './data.js';
-import { state, SAVE, PLAYER, saveGame, SQUAD_MEMBERS, allyMaxTrion, allyAtkTotal, } from './save.js';
+import { state, SAVE, PLAYER, saveGame, SQUAD_MEMBERS, allyMaxTrion, allyAtkTotal, pickMatchOpponents, recordRankMatchResult, } from './save.js';
 
 // ランク戦対戦相手（ボーダー隊員AIアーキタイプ）
 const RIVAL_ARCHETYPES = [
@@ -331,6 +331,13 @@ export class EnemyManager {
       isBoss: !this.isRankBattle,
       isRivalAgent: true,
       teamId: cfg.teamId ?? 1,
+      squadId: cfg.squadId || null,
+      mainTrigger: cfg.mainTrigger || 'kogetsu',
+      subTrigger: cfg.subTrigger || 'shield',
+      aiLevel: cfg.aiLevel || 1.2,
+      tactics: cfg.tactics || 'balanced',
+      lastPos: new THREE.Vector3(cfg.x, cfg.y || 0, cfg.z),
+      estVel: new THREE.Vector3(),
       customSlots: cfg.customSlots || null,
       bagwormActive: cfg.role === 'sniper' || (cfg.customSlots && Object.values(cfg.customSlots).includes('bagworm')),
 
@@ -469,7 +476,7 @@ export class EnemyManager {
 
     let dmg = Math.round(rawDmg);
 
-    if (now < enemy.shieldUntil) {
+    if (now < enemy.shieldUntil && !opts.ignoreShield) {
       const attackerPos = opts.attackerPos || opts.playerPos || null;
       if (enemy.shieldMode === 'focused' && attackerPos) {
         // AIの正面ベクトル（+Z基準）
@@ -543,13 +550,16 @@ export class EnemyManager {
 
       if (killerTeam && killerTeamId !== victimTeamId) {
         killerTeam.points += 1;
+        if (killerTeam && killerTeamId !== victimTeamId) {
+        killerTeam.points += 1;
+        killerTeam.kills = (killerTeam.kills || 0) + 1;
         this.pushKillFeed(
           `💥 [${killerTeam.name.slice(0, 2)}] ${killerInfo.attackerName} → ${enemy.name} ベイルアウト (+1 PT)`,
           killerTeam.color
         );
       } else {
         this.pushKillFeed(
-          `⚠️ ${enemy.name} がベイルアウト (+0 PT)`,
+          `${enemy.name} がベイルアウト`,
           victimTeam ? victimTeam.color : '#cbd5e0'
         );
       }
@@ -780,27 +790,53 @@ export class EnemyManager {
   }
 
   tryAgentAttack(agent, now, dist, pPos, dirHoriz, combatTarget = null) {
-    // スナイパー専用：赤い照準レーザーサイト予兆→超高速狙撃
+    const lv = agent.aiLevel || 1.2;
+    const cdMult = Math.max(0.45, 1.15 - lv * 0.26);
+
+    // 1. スナイパー専用狙撃
     if (agent.role === 'sniper') {
-      if (now >= agent.cdNormal && dist <= 75.0 && agent.aiTrion >= 15) {
+      if (now >= agent.cdNormal && dist <= 78.0 && agent.aiTrion >= 15) {
         agent.aiTrion -= 15;
-        agent.cdNormal = now + 3200;
+        agent.cdNormal = now + Math.round(3000 * cdMult);
         agent.aiState = 'windup';
-        agent.windupTimer = 0.85;
+        agent.windupTimer = Math.max(0.45, 0.85 * cdMult);
         agent.pendingSkill = 'snipe';
         agent.lockedAimPos = pPos.clone().add(new THREE.Vector3(0, 1.15, 0));
       }
       return;
     }
 
-    // サブトリガー
+    // 2. 固有サブトリガー発動（旋空・マンティス・バイパー・ハウンド・メテオラ・エスクード）
+    if (now >= agent.cdSub && agent.aiTrion >= 18) {
+      const sub = agent.subTrigger;
+      if (sub === 'escudo' && dist < 18 && agent.hp < agent.maxHp * 0.75) {
+        agent.aiTrion -= 18;
+        agent.cdSub = now + 5500;
+        this.spawnAgentEscudo(agent, dirHoriz);
+        return;
+      }
+      if ((sub === 'senku' || sub === 'mantis') && dist <= 32.0) {
+        agent.aiTrion -= 18;
+        agent.cdSub = now + Math.round(3400 * cdMult);
+        this.executeAgentSubSkill(agent, pPos, dirHoriz);
+        return;
+      }
+      if ((sub === 'viper' || sub === 'meteora' || sub === 'hound') && dist <= 36.0) {
+        agent.aiTrion -= 18;
+        agent.cdSub = now + Math.round(3200 * cdMult);
+        this.executeAgentSubSkill(agent, pPos, dirHoriz);
+        return;
+      }
+    }
+
+    // 3. 通常攻撃（近接斬撃 or 偏差射撃バースト）
     if (now >= agent.cdNormal) {
-      if (agent.role !== 'shooter' && dist <= 4.0) {
-        agent.cdNormal = now + 540; // 攻撃間隔短縮
+      if (agent.role !== 'shooter' && dist <= 4.2) {
+        agent.cdNormal = now + Math.round(520 * cdMult);
         this.swingAgentBlade(agent);
 
         const arc = new THREE.Mesh(
-          new THREE.RingGeometry(1.4, 4.0, 20, 1, -Math.PI * 0.35, Math.PI * 0.7),
+          new THREE.RingGeometry(1.4, 4.2, 20, 1, -Math.PI * 0.35, Math.PI * 0.7),
           new THREE.MeshBasicMaterial({ color: agent.color, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
         );
         arc.position.copy(agent.root.position).add(new THREE.Vector3(0, 1.1, 0));
@@ -809,13 +845,12 @@ export class EnemyManager {
         this.scene.add(arc);
         this.fxMeshes.push({ mesh: arc, life: 0.18, maxLife: 0.18 });
 
-        // 正しいターゲット（プレイヤーまたは敵チームAI）に近接ダメージ
         if (combatTarget && combatTarget.isPlayer && this.playerRef) {
-          if (this.playerRef.root.position.distanceTo(agent.root.position) <= 4.2) {
+          if (this.playerRef.root.position.distanceTo(agent.root.position) <= 4.4) {
             this.playerRef.receiveEnemyAttack(agent.atk, agent.root.position);
           }
         } else if (combatTarget && combatTarget.entity && combatTarget.entity.hp > 0) {
-          if (combatTarget.entity.root.position.distanceTo(agent.root.position) <= 4.2) {
+          if (combatTarget.entity.root.position.distanceTo(agent.root.position) <= 4.4) {
             this.damageEnemy(combatTarget.entity, agent.atk, {
               color: agent.color,
               attackerTeamId: agent.teamId ?? 1,
@@ -823,59 +858,23 @@ export class EnemyManager {
             });
           }
         }
-      } else if (dist <= 34.0 && agent.aiTrion >= 8) {
+      } else if (dist <= 36.0 && agent.aiTrion >= 8) {
         agent.aiTrion -= 8;
-        agent.cdNormal = now + (agent.role === 'shooter' ? 680 : 1000);
-        const snapTargetPos = pPos.clone(); // 発射時のターゲット座標を保持
+        agent.cdNormal = now + Math.round((agent.role === 'shooter' ? 620 : 920) * cdMult);
+        const snapTargetPos = pPos.clone();
         this.chargeAndFireAgentCube(agent, agent.color, (origin) => {
-          // ターゲットの移動先を少し予測した偏差照準
-          const livePos = (combatTarget && combatTarget.entity && (combatTarget.isPlayer ? this.playerRef?.root.position : combatTarget.entity.root?.position)) || snapTargetPos;
-          const targetHead = livePos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 1.15, (Math.random() - 0.5) * 0.6));
+          const liveEntity = combatTarget?.entity;
+          const livePos = (combatTarget?.isPlayer ? this.playerRef?.root.position : liveEntity?.root?.position) || snapTargetPos;
+          const leadOffset = liveEntity?.estVel ? liveEntity.estVel.clone().multiplyScalar(Math.min(18, dist * 0.45)) : new THREE.Vector3();
+          const targetHead = livePos.clone().add(leadOffset).add(new THREE.Vector3(0, 1.15, 0));
           const aimDir = targetHead.sub(origin).normalize();
-          const burstCount = agent.role === 'shooter' ? 5 : 3;
+          const burstCount = agent.role === 'shooter' ? (lv >= 1.6 ? 6 : 5) : 3;
           for (let i = 0; i < burstCount; i++) {
             setTimeout(() => {
               if (agent.hp > 0) {
-                this.fireAgentOrb(agent, origin, aimDir, 0.92, 0.65, { radius: 0.16, color: agent.color });
+                this.fireAgentOrb(agent, origin, aimDir, 0.98, 0.68, { radius: 0.16, color: agent.color });
               }
-            }, i * 55);
-          }
-        });
-      }
-    }
-
-    // 通常トリガー
-    if (now >= agent.cdNormal) {
-      if (agent.role !== 'shooter' && dist <= 3.6) {
-        agent.cdNormal = now + 680;
-        this.swingAgentBlade(agent);
-
-        const arc = new THREE.Mesh(
-          new THREE.RingGeometry(1.4, 3.6, 20, 1, -Math.PI * 0.35, Math.PI * 0.7),
-          new THREE.MeshBasicMaterial({ color: agent.color, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
-        );
-        arc.position.copy(agent.root.position).add(new THREE.Vector3(0, 1.1, 0));
-        arc.rotation.x = -Math.PI / 2;
-        arc.rotation.z = -agent.root.rotation.y + Math.PI / 2;
-        this.scene.add(arc);
-        this.fxMeshes.push({ mesh: arc, life: 0.18, maxLife: 0.18 });
-
-        if (this.playerRef && this.playerRef.root.position.distanceTo(agent.root.position) <= 3.8) {
-          this.playerRef.receiveEnemyAttack(agent.atk, agent.root.position);
-        }
-      } else if (dist <= 26.0 && agent.aiTrion >= 8) {
-        agent.aiTrion -= 8;
-        agent.cdNormal = now + (agent.role === 'shooter' ? 950 : 1350);
-        this.chargeAndFireAgentCube(agent, 0x00ffff, (origin) => {
-          if (!this.playerRef) return;
-          const targetHead = this.playerRef.root.position.clone().add(new THREE.Vector3(0, 1.1, 0));
-          const aimDir = targetHead.sub(origin).normalize();
-          for (let i = 0; i < 3; i++) {
-            setTimeout(() => {
-              if (agent.hp > 0) {
-                this.fireAgentOrb(agent, origin, aimDir, 0.62, 0.55, { radius: 0.16, color: 0x00ffff });
-              }
-            }, i * 70);
+            }, i * 50);
           }
         });
       }
