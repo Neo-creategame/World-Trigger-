@@ -901,6 +901,13 @@ export class EnemyManager {
       this.swingAgentBlade(agent);
       const origin = agent.root.position.clone().add(new THREE.Vector3(0, 1.1, 0));
       this.fireAgentOrb(agent, origin, dirHoriz, 0.78, 1.55, { radius: 0.55, color: 0x48bb78, life: 1.2 });
+    } else if (skill === 'mantis') {
+      this.swingAgentBlade(agent);
+      const origin = agent.root.position.clone().add(new THREE.Vector3(0, 1.1, 0));
+      [-0.22, 0.22].forEach((off) => {
+        const d = dirHoriz.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), off);
+        this.fireAgentOrb(agent, origin, d, 0.95, 1.25, { radius: 0.24, color: 0x00ffff, homing: true, life: 0.7 });
+      });
     } else if (skill === 'viper') {
       this.chargeAndFireAgentCube(agent, 0x00ffff, (origin) => {
         for (let i = 0; i < 5; i++) {
@@ -992,6 +999,8 @@ export class EnemyManager {
         enemy.mat.emissiveIntensity = 0.15;
       }
 
+      enemy.estVel.subVectors(enemy.root.position, enemy.lastPos);
+      enemy.lastPos.copy(enemy.root.position);
       if (enemy.isRivalAgent) {
         this.updateRivalAgent(enemy, dt, player);
       }
@@ -1163,16 +1172,24 @@ export class EnemyManager {
   spawnFourTeamRankMatch(enemySpawns, playerStart, rankTier = 3, onRankMatchEnd = null) {
     this.clearAll();
     this.isRankBattle = true;
-    this.rankTimeLeft = 300; // 5分制限
+    this.rankTimeLeft = 300;
     this.squadOrder = 'auto';
     this.playerFocusTarget = null;
     this.onRankMatchEnd = onRankMatchEnd;
 
+    const rivals = pickMatchOpponents();
     this.teams = [
-      { id: 0, name: 'A隊（自軍）', color: '#00ffff', hex: 0x00ffff, points: 0, alive: 3 },
-      { id: 1, name: 'B隊（二宮モデル）', color: '#ff3355', hex: 0xff3355, points: 0, alive: 3 },
-      { id: 2, name: 'C隊（生駒モデル）', color: '#f59e0b', hex: 0xf59e0b, points: 0, alive: 3 },
-      { id: 3, name: 'D隊（東モデル）', color: '#a855f7', hex: 0xa855f7, points: 0, alive: 3 }
+      { id: 0, squadId: 'player', name: '自部隊（プレイヤー隊）', color: '#00ffff', hex: 0x00ffff, points: 0, kills: 0, alive: 3 },
+      ...rivals.map((sq, idx) => ({
+        id: idx + 1,
+        squadId: sq.id,
+        name: sq.name,
+        color: '#' + sq.color.toString(16).padStart(6, '0'),
+        hex: sq.color,
+        points: 0,
+        kills: 0,
+        alive: sq.members.length
+      }))
     ];
 
     let spawnCursor = 0;
@@ -1182,83 +1199,61 @@ export class EnemyManager {
       return pt;
     };
 
-    // 自軍（teamId: 0）の味方2名も個別ランダム座標へ転送
     const { baseHp, baseAtk } = getHalfClearedBaseStats();
     SQUAD_MEMBERS.forEach((m) => {
       const arch = RIVAL_ARCHETYPES.find((a) => a.role === m.role) || RIVAL_ARCHETYPES[0];
       const maxHp = Math.max(allyMaxTrion(m), Math.round(baseHp * arch.trionMult));
-      const atk = Math.max(Math.round(allyAtkTotal(m) * 0.65), Math.round(baseAtk * arch.powerMult));
+      const atk = Math.max(Math.round(allyAtkTotal(m) * 0.72), Math.round(baseAtk * arch.powerMult));
       const sp = takeNextSpawn();
 
       this.createRivalAgent({
         name: m.name,
         role: m.role,
         teamId: 0,
+        squadId: 'player',
         teamColorHex: 0x00ffff,
         customSlots: { ...m.slots },
-        x: sp.x,
-        y: sp.y || 0,
-        z: sp.z,
-        color: 0x00ffff,
-        visorColor: 0x00ffff,
-        scale: 1.0,
-        hp: maxHp,
-        maxHp,
-        aiTrion: maxHp,
-        aiMaxTrion: maxHp,
-        atk,
-        speed: arch.speed,
-        preferredDist: arch.preferredDist,
-        aiReaction: 0.90,
-        floor: rankTier
+        x: sp.x, y: sp.y || 0, z: sp.z,
+        color: 0x00ffff, visorColor: 0x00ffff, scale: 1.0,
+        hp: maxHp, maxHp, aiTrion: maxHp, aiMaxTrion: maxHp,
+        atk, speed: arch.speed, preferredDist: arch.preferredDist,
+        aiReaction: 0.94, aiLevel: 1.45, floor: rankTier
       });
     });
 
-    // 敵3チーム（計9名）も1人ずつ個別ランダム座標へ転送
-    const teamPresets = [
-      ['shooter', 'attacker', 'allrounder'],
-      ['attacker', 'shooter', 'sniper'],
-      ['sniper', 'attacker', 'allrounder']
-    ];
-
-    // 敵3チーム（計9名）
-    for (let tId = 1; tId <= 3; tId++) {
-      const roles = teamPresets[tId - 1];
-      roles.forEach((role) => {
-        const arch = RIVAL_ARCHETYPES.find((a) => a.role === role) || RIVAL_ARCHETYPES[0];
-        const tierIdx = Math.min(arch.names.length - 1, Math.floor((rankTier - 1) / 4));
-        const maxHp = Math.round(baseHp * arch.trionMult);
-        const atk = Math.round(baseAtk * arch.powerMult);
+    rivals.forEach((squad, sIdx) => {
+      const tId = sIdx + 1;
+      squad.members.forEach((m) => {
+        const arch = RIVAL_ARCHETYPES.find((a) => a.role === m.role) || RIVAL_ARCHETYPES[0];
+        const maxHp = Math.round(baseHp * (m.hpMult || 1.0) * (0.85 + squad.aiLevel * 0.25));
+        const atk = Math.round(baseAtk * arch.powerMult * (0.85 + squad.aiLevel * 0.22));
         const sp = takeNextSpawn();
 
         this.createRivalAgent({
-          name: `${this.teams[tId].name.slice(0, 2)}・${arch.names[tierIdx].split('・')[1] || arch.title}`,
-          role,
+          name: `${squad.name.split('（')[0]}・${m.name}`,
+          role: m.role,
           teamId: tId,
-          teamColorHex: this.teams[tId].hex,
-          x: sp.x,
-          y: sp.y || 0,
-          z: sp.z,
-          color: this.teams[tId].hex,
-          visorColor: arch.visorColor,
-          scale: 1.0,
-          hp: maxHp,
-          maxHp,
-          aiTrion: maxHp,
-          aiMaxTrion: maxHp,
+          squadId: squad.id,
+          teamColorHex: squad.color,
+          mainTrigger: m.main,
+          subTrigger: m.sub,
+          aiLevel: squad.aiLevel,
+          tactics: squad.tactics,
+          x: sp.x, y: sp.y || 0, z: sp.z,
+          color: squad.color, visorColor: arch.visorColor, scale: 1.0,
+          hp: maxHp, maxHp, aiTrion: maxHp, aiMaxTrion: maxHp,
           atk,
-          speed: arch.speed,
+          speed: arch.speed * (0.92 + squad.aiLevel * 0.08),
           preferredDist: arch.preferredDist,
-          aiReaction: Math.min(0.96, arch.aiReaction + rankTier * 0.015),
+          aiReaction: Math.min(0.98, 0.86 + squad.aiLevel * 0.05),
           floor: rankTier
         });
       });
-    }
+    });
 
     this.activeBoss = null;
-    this.onToast('⚔️ B級ランク戦（3人×4チーム・12人乱戦）開始！制限時間 5:00');
+    this.onToast(`⚔️ ランク戦開始！対戦：${rivals.map((r) => r.name).join(' / ')}`);
   }
-
   checkRankBattleEnd(playerAlive) {
     if (!this.isRankBattle) return;
     const aliveCounts = [0, 0, 0, 0];
@@ -1275,6 +1270,26 @@ export class EnemyManager {
       if (survivingTeams.length === 1 && this.rankTimeLeft > 0) {
         survivingTeams[0].points += 2;
         this.pushKillFeed(`🏆 ${survivingTeams[0].name} が最終生存ボーナス +2 PT 獲得！`, survivingTeams[0].color);
+      }
+      const matchPayload = this.teams.map((t) => ({
+        id: t.squadId || (t.id === 0 ? 'player' : `team_${t.id}`),
+        kills: t.kills || 0,
+        survived: survivingTeams.length === 1 && survivingTeams[0].id === t.id && this.rankTimeLeft > 0
+      }));
+      const summary = recordRankMatchResult(matchPayload);
+      if (summary?.type === 'season_end') {
+        const msgMap = {
+          promoted: `🎉 シーズン最終${summary.rank}位！上位クラスへ昇格（+${summary.rewardChips} Chips）`,
+          promotion_match: `🔥 シーズン最終3位！次戦は【特別昇格戦】に挑戦！`,
+          stayed: `📊 シーズン最終${summary.rank}位：現クラス残留（+${summary.rewardChips} Chips）`,
+          demoted: `📉 シーズン最終${summary.rank}位：下位クラスへ降格`
+        };
+        this.pushKillFeed(msgMap[summary.outcome], '#facc15');
+      } else if (summary?.type === 'promotion_result') {
+        this.pushKillFeed(
+          summary.promoted ? `🏆 特別昇格戦突破！上位クラス昇格（+${summary.rewardChips} Chips）` : '💀 特別昇格戦敗退…現クラス残留',
+          summary.promoted ? '#48bb78' : '#ef4444'
+        );
       }
       const sorted = [...this.teams].sort((a, b) => b.points - a.points || b.alive - a.alive);
       if (this.onRankMatchEnd) this.onRankMatchEnd(sorted, this.rankTimeLeft <= 0);
