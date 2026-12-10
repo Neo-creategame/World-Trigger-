@@ -3,6 +3,7 @@ import {
 } from './data.js';
 
 export const SAVE = { cleared: 0 };
+import { RANK_CLASSES, RIVAL_SQUADS } from './data.js';
 
 export const PLAYER = {
   lv: 1,
@@ -157,6 +158,142 @@ export function loadGame() {
     console.error('ロード失敗:', e);
     return false;
   }
+}
+// ==========================================
+// ランク戦シーズン管理（全8戦・昇格戦・模擬戦集計）
+// ==========================================
+export function ensureRankSeason() {
+  if (!state.rankSeason || !Array.isArray(state.rankSeason.standings) || state.rankSeason.standings.length === 0) {
+    initNewRankSeason('C', 1);
+  }
+  return state.rankSeason;
+}
+
+export function initNewRankSeason(classId = 'C', seasonNumber = 1) {
+  const pool = RIVAL_SQUADS.filter((s) => s.classId === classId);
+  // クラス内の部隊数が6未満の場合は隣接クラスから補充
+  const extraPool = RIVAL_SQUADS.filter((s) => s.classId !== classId);
+  const shuffled = [...pool].sort(() => Math.random() - 0.5);
+  while (shuffled.length < 6 && extraPool.length > 0) {
+    shuffled.push(extraPool.shift());
+  }
+  const rivals = shuffled.slice(0, 6);
+
+  const standings = [
+    { id: 'player', name: '自部隊（プレイヤー隊）', isPlayer: true, pts: 0, kills: 0, survivals: 0 },
+    ...rivals.map((r) => ({ id: r.id, name: r.name, isPlayer: false, pts: 0, kills: 0, survivals: 0 }))
+  ];
+
+  state.rankSeason = {
+    seasonNumber,
+    currentClass: classId,
+    round: 1,         // 1〜8戦目（9になったらシーズン終了判定）
+    maxRounds: 8,
+    isPromotionMatch: false,
+    standings
+  };
+  saveGame();
+  return state.rankSeason;
+}
+
+export function pickMatchOpponents() {
+  const rs = ensureRankSeason();
+  if (rs.isPromotionMatch) {
+    // 特別昇格戦：1つ上のクラスの強豪3部隊を選出
+    const idx = RANK_CLASSES.findIndex((c) => c.id === rs.currentClass);
+    const upperClassId = RANK_CLASSES[Math.min(RANK_CLASSES.length - 1, idx + 1)].id;
+    const upperPool = RIVAL_SQUADS.filter((s) => s.classId === upperClassId).sort(() => Math.random() - 0.5);
+    return upperPool.slice(0, 3);
+  }
+  const rivalIds = rs.standings.filter((s) => !s.isPlayer).map((s) => s.id);
+  const pickedIds = [...rivalIds].sort(() => Math.random() - 0.5).slice(0, 3);
+  return pickedIds.map((id) => RIVAL_SQUADS.find((s) => s.id === id)).filter(Boolean);
+}
+
+// 1試合終了時のポイント加算＋不参加3部隊の模擬戦シミュレーション
+export function recordRankMatchResult(matchResults) {
+  // matchResults: [{ id, kills, survived }, ...]（出場4部隊分）
+  const rs = ensureRankSeason();
+
+  if (rs.isPromotionMatch) {
+    const pRes = matchResults.find((r) => r.id === 'player') || { kills: 0, survived: false };
+    const earned = pRes.kills + (pRes.survived ? 2 : 0);
+    const promoted = pRes.survived || earned >= 4;
+    const idx = RANK_CLASSES.findIndex((c) => c.id === rs.currentClass);
+    const nextClass = promoted
+      ? RANK_CLASSES[Math.min(RANK_CLASSES.length - 1, idx + 1)].id
+      : rs.currentClass;
+
+    const clsInfo = RANK_CLASSES.find((c) => c.id === nextClass);
+    if (promoted && clsInfo) state.chips = (state.chips || 0) + clsInfo.rewardChips;
+
+    initNewRankSeason(nextClass, rs.seasonNumber + 1);
+    return {
+      type: 'promotion_result',
+      promoted,
+      earned,
+      nextClass,
+      rewardChips: promoted ? (clsInfo?.rewardChips || 0) : 0
+    };
+  }
+
+  const participatedIds = new Set(matchResults.map((r) => r.id));
+  for (const res of matchResults) {
+    const row = rs.standings.find((s) => s.id === res.id);
+    if (!row) continue;
+    const pts = res.kills + (res.survived ? 2 : 0);
+    row.pts += pts;
+    row.kills += res.kills;
+    if (res.survived) row.survivals += 1;
+  }
+
+  // 今回試合に出ていない残り3部隊同士の別会場模擬戦（合計9キル＋生存2ptを分配）
+  const bench = rs.standings.filter((s) => !participatedIds.has(s.id));
+  if (bench.length > 0) {
+    const winnerIdx = Math.floor(Math.random() * bench.length);
+    bench.forEach((b, i) => {
+      const simKills = i === winnerIdx ? (2 + Math.floor(Math.random() * 3)) : Math.floor(Math.random() * 3);
+      const simSurv = i === winnerIdx ? 2 : 0;
+      b.pts += simKills + simSurv;
+      b.kills += simKills;
+      if (simSurv > 0) b.survivals += 1;
+    });
+  }
+
+  // 順位ソート（同点は生存数→キル数で判定）
+  rs.standings.sort((a, b) => (b.pts - a.pts) || (b.survivals - a.survivals) || (b.kills - a.kills));
+  rs.round += 1;
+  saveGame();
+
+  // 全8戦終了時のシーズン決算
+  if (rs.round > rs.maxRounds) {
+    const playerRank = rs.standings.findIndex((s) => s.isPlayer) + 1;
+    const idx = RANK_CLASSES.findIndex((c) => c.id === rs.currentClass);
+    const clsInfo = RANK_CLASSES[idx] || RANK_CLASSES[0];
+    const baseReward = Math.max(200, Math.round(clsInfo.rewardChips * (1.2 - playerRank * 0.12)));
+    state.chips = (state.chips || 0) + baseReward;
+
+    if (playerRank <= 2 && idx < RANK_CLASSES.length - 1) {
+      const nextClass = RANK_CLASSES[idx + 1].id;
+      initNewRankSeason(nextClass, rs.seasonNumber + 1);
+      return { type: 'season_end', outcome: 'promoted', rank: playerRank, nextClass, rewardChips: baseReward };
+    }
+    if (playerRank === 3 && idx < RANK_CLASSES.length - 1) {
+      rs.isPromotionMatch = true;
+      saveGame();
+      return { type: 'season_end', outcome: 'promotion_match', rank: playerRank, nextClass: rs.currentClass, rewardChips: baseReward };
+    }
+    if (playerRank >= 7 && idx > 0) {
+      const nextClass = RANK_CLASSES[idx - 1].id;
+      initNewRankSeason(nextClass, rs.seasonNumber + 1);
+      return { type: 'season_end', outcome: 'demoted', rank: playerRank, nextClass, rewardChips: baseReward };
+    }
+
+    initNewRankSeason(rs.currentClass, rs.seasonNumber + 1);
+    return { type: 'season_end', outcome: 'stayed', rank: playerRank, nextClass: rs.currentClass, rewardChips: baseReward };
+  }
+
+  return { type: 'round_end', round: rs.round - 1 };
 }
 
 loadGame();
