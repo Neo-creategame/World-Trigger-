@@ -108,7 +108,9 @@ document.getElementById('btn-close-rank-modal')?.addEventListener('click', () =>
 });
 document.getElementById('btn-start-rank-season-match')?.addEventListener('click', () => {
   document.getElementById('rank-season-modal').classList.add('hidden');
-  startRankBattle(); // 既存のランク戦開始処理を呼び出し
+  const maps = ['industrial', 'residential_a', 'residential', 'city'];
+  const randomMap = maps[Math.floor(Math.random() * maps.length)];
+  startFourTeamRankBattle(randomMap, 3, 'day', 'clear');
 });
 
 let currentFloor = 0;
@@ -530,6 +532,18 @@ function startFourTeamRankBattle(mapId = 'industrial', rankTier = 3, timeOfDay =
     document.body.requestPointerLock();
   }
 }
+// Tキーでシーズンランキング表を開閉
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyT') {
+    const modal = document.getElementById('rank-season-modal');
+    if (!modal) return;
+    if (!modal.classList.contains('hidden')) {
+      modal.classList.add('hidden');
+    } else {
+      openRankSeasonModal();
+    }
+  }
+});
 function animate() {
   requestAnimationFrame(animate);
 
