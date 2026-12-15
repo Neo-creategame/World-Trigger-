@@ -69,6 +69,11 @@ export const state = {
     escudo: 1,
     shield: 1,
     egret: 1,
+    assault_rifle: 1,
+    submachine_gun: 1,
+    shotgun: 1,
+    handgun: 1,
+    grenade_gun: 1,
     ibis: 1
   }
 };
