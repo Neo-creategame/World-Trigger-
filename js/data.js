@@ -121,7 +121,32 @@ export const TRIGGER_LIST = {
     id: 'full_attack', slotType: 'exs', name: 'フルアタック',
     cd: 1000, cost: 300,
     desc: '【EXS】E/Q/1/2/3にセット中の全スキルトリガーをノータイム一斉同時発動（EXS100% + トリオン300）'
-  }
+  },
+  assault_rifle: {
+    id: 'assault_rifle', slotType: 'normal', isGun: true, name: '突撃銃（アサルト）',
+    cd: 210, cost: 5,
+    desc: '【ガンナー】中距離制圧用ライフル。3点高速バースト射撃（消費: 5 / [C]で2倍照準）'
+  },
+  submachine_gun: {
+    id: 'submachine_gun', slotType: 'normal', isGun: true, name: '短機関銃（SMG）',
+    cd: 110, cost: 5,
+    desc: '【ガンナー】超連射型の軽量銃。移動しながら弾幕を張る（消費: 5 / [C]で2倍照準）'
+  },
+  shotgun: {
+    id: 'shotgun', slotType: 'normal', isGun: true, name: '散弾銃（ショットガン）',
+    cd: 420, cost: 5,
+    desc: '【ガンナー】近距離8発同時拡散。対シールド破壊力1.8倍（消費: 5 / [C]で2倍照準）'
+  },
+  handgun: {
+    id: 'handgun', slotType: 'normal', isGun: true, name: '拳銃（マグナム）',
+    cd: 160, cost: 5,
+    desc: '【ガンナー】早撃ち特化の超高速単発弾。隙が極めて少ない（消費: 5 / [C]で2倍照準）'
+  },
+  grenade_gun: {
+    id: 'grenade_gun', slotType: 'normal', isGun: true, name: '擲弾銃（グレネード）',
+    cd: 520, cost: 5,
+    desc: '【ガンナー】放物線の爆発弾（半径4.5m）で遮蔽物裏を爆撃（消費: 5 / [C]で2倍照準）'
+  },
 };
 // ==========================================
 // ランク戦シーズン・全26ライバル部隊マスターデータ
