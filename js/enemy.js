@@ -483,13 +483,23 @@ export class EnemyManager {
         const yaw = enemy.root.rotation.y;
         const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).normalize();
         const toAttacker = attackerPos.clone().sub(enemy.root.position).setY(0).normalize();
-        if (forward.dot(toAttacker) > 0.45) {
+        if (forward.dot(toAttacker) > 0.35) {
           const shieldPos = enemy.root.position.clone()
             .add(new THREE.Vector3(0, 1.25, 0))
             .addScaledVector(forward, 1.15);
           this.world.spawnHitSpark(shieldPos, 0x00ffff, 14);
-          this.onDamagePopup(shieldPos, 'BLOCK', false);
-          return false; // 正面集中シールドで完全防御（0ダメージ）
+          if ((opts.shieldBreakMult || 1.0) > 1.2) {
+            enemy.shieldUntil -= 850 * (opts.shieldBreakMult - 1.0);
+            if (performance.now() >= enemy.shieldUntil) {
+              this.onDamagePopup(shieldPos, 'SHIELD BREAK!', true);
+            } else {
+              this.onDamagePopup(shieldPos, 'BLOCK', false);
+              return false;
+            }
+          } else {
+            this.onDamagePopup(shieldPos, 'BLOCK', false);
+            return false;
+          }
         }
       } else {
         // 広域シールド（全周囲ダメージ45%軽減）
@@ -499,6 +509,7 @@ export class EnemyManager {
     } else if (enemy.isRivalAgent && now >= enemy.cdShield && enemy.aiTrion >= 15 && Math.random() < enemy.aiReaction * 0.45) {
       this.activateAgentShield(enemy, 3800, 'focused');
     }
+    
 
     enemy.hp = Math.max(0, enemy.hp - dmg);
     enemy.hitFlashUntil = now + 90;
@@ -627,6 +638,14 @@ export class EnemyManager {
 
   // ---- 人型隊員AIの戦術思考・行動ルーチン（4チーム乱戦＆味方指示対応） ----
   updateRivalAgent(agent, dt, player) {
+    const gunDistMap = {
+      shotgun: 9.0,
+      submachine_gun: 12.5,
+      handgun: 13.5,
+      assault_rifle: 18.0,
+      grenade_gun: 22.0
+    };
+    const activePrefDist = gunDistMap[agent.mainTrigger] || agent.preferredDist;
     const now = performance.now();
     const aPos = agent.root.position;
     const myTeam = agent.teamId ?? 1;
@@ -685,7 +704,6 @@ export class EnemyManager {
 
     agent.root.rotation.y = Math.atan2(dirHoriz.x, dirHoriz.z);
 
-    // 大技・狙撃の照準溜め中
     // 大技・狙撃の照準溜め中
     if (agent.aiState === 'windup') {
       agent.windupTimer -= dt;
@@ -767,7 +785,7 @@ export class EnemyManager {
       } else if (agent.aiState === 'evade') {
         moveVec.copy(dirHoriz).multiplyScalar(-0.85).addScaledVector(right, 0.55).normalize().multiplyScalar(agent.speed * 1.05);
       } else {
-        const diff = horizDist - agent.preferredDist;
+        const diff = horizDist - activePrefDist;
         const forwardFactor = Math.abs(diff) < 2.0 ? 0 : Math.sign(diff) * 0.7;
         moveVec.copy(dirHoriz).multiplyScalar(forwardFactor).addScaledVector(right, 0.85).normalize().multiplyScalar(agent.speed);
       }
