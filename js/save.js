@@ -300,5 +300,44 @@ export function recordRankMatchResult(matchResults) {
 
   return { type: 'round_end', round: rs.round - 1 };
 }
+// ==========================================
+// 銃・狙撃トリガー カスタム調整データ（スコープ・弾速/威力配分）
+// ==========================================
+const DEFAULT_GUN_TUNING = {
+  egret:          { scope: 'variable', powerBias: 0 },  // variable = 2x/4x/6x可変
+  assault_rifle:  { scope: '2x',       powerBias: 0 },
+  submachine_gun: { scope: 'none',     powerBias: -1 },
+  shotgun:        { scope: 'none',     powerBias: 2 },
+  handgun:        { scope: '2x',       powerBias: -1 },
+  grenade_gun:    { scope: '2x',       powerBias: 1 }
+};
+
+export function getGunTuning(triggerId) {
+  if (!state.gunTuning) state.gunTuning = {};
+  if (!state.gunTuning[triggerId]) {
+    state.gunTuning[triggerId] = { ...(DEFAULT_GUN_TUNING[triggerId] || { scope: '2x', powerBias: 0 }) };
+  }
+  return state.gunTuning[triggerId];
+}
+
+export function setGunTuning(triggerId, patch) {
+  const cur = getGunTuning(triggerId);
+  Object.assign(cur, patch);
+  saveGame();
+  return cur;
+}
+
+// 出力バランス（powerBias: -3〜+3）から威力倍率・弾速倍率を算出
+export function getGunTuningMultipliers(triggerId) {
+  const t = getGunTuning(triggerId);
+  const b = Math.max(-3, Math.min(3, Number(t.powerBias) || 0));
+  return {
+    dmgMult: +(1 + b * 0.12).toFixed(2),    // -3: 0.64倍 ～ +3: 1.36倍
+    speedMult: +(1 - b * 0.13).toFixed(2),  // -3: 1.39倍 ～ +3: 0.61倍
+    rangeMult: +(1 - b * 0.08).toFixed(2),  // 弾速に振ると射程も伸びる
+    scope: t.scope || '2x',
+    powerBias: b
+  };
+}
 
 loadGame();
