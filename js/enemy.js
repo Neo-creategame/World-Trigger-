@@ -874,25 +874,63 @@ export class EnemyManager {
             });
           }
         }
-      } else if (dist <= 36.0 && agent.aiTrion >= 8) {
-        agent.aiTrion -= 8;
-        agent.cdNormal = now + Math.round((agent.role === 'shooter' ? 620 : 920) * cdMult);
-        const snapTargetPos = pPos.clone();
-        this.chargeAndFireAgentCube(agent, agent.color, (origin) => {
+      } else if (dist <= 38.0 && agent.aiTrion >= 5) {
+        const gun = agent.mainTrigger;
+        const isGun = ['assault_rifle', 'submachine_gun', 'shotgun', 'handgun', 'grenade_gun'].includes(gun);
+        agent.aiTrion -= 5;
+
+        const gunCdMap = {
+          submachine_gun: 260,
+          handgun: 320,
+          assault_rifle: 460,
+          shotgun: 720,
+          grenade_gun: 950
+        };
+        agent.cdNormal = now + Math.round((gunCdMap[gun] || (agent.role === 'shooter' ? 620 : 920)) * cdMult);
+
+        const fireGunNow = (origin) => {
           const liveEntity = combatTarget?.entity;
-          const livePos = (combatTarget?.isPlayer ? this.playerRef?.root.position : liveEntity?.root?.position) || snapTargetPos;
-          const leadOffset = liveEntity?.estVel ? liveEntity.estVel.clone().multiplyScalar(Math.min(18, dist * 0.45)) : new THREE.Vector3();
+          const livePos = (combatTarget?.isPlayer ? this.playerRef?.root.position : liveEntity?.root?.position) || pPos;
+          const leadOffset = liveEntity?.estVel ? liveEntity.estVel.clone().multiplyScalar(Math.min(18, dist * 0.42)) : new THREE.Vector3();
           const targetHead = livePos.clone().add(leadOffset).add(new THREE.Vector3(0, 1.15, 0));
           const aimDir = targetHead.sub(origin).normalize();
-          const burstCount = agent.role === 'shooter' ? (lv >= 1.6 ? 6 : 5) : 3;
-          for (let i = 0; i < burstCount; i++) {
-            setTimeout(() => {
-              if (agent.hp > 0) {
-                this.fireAgentOrb(agent, origin, aimDir, 0.98, 0.68, { radius: 0.16, color: agent.color });
-              }
-            }, i * 50);
+
+          if (gun === 'shotgun' && dist <= 18.0) {
+            for (let i = 0; i < 7; i++) {
+              const off = ((i - 3) / 3) * 0.16;
+              const d = aimDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), off);
+              this.fireAgentOrb(agent, origin, d, 1.35, 0.34, { radius: 0.12, color: 0xfacc15, life: 0.75 });
+            }
+          } else if (gun === 'handgun') {
+            this.fireAgentOrb(agent, origin, aimDir, 1.65, 0.88, { radius: 0.14, color: 0xf97316, life: 1.1 });
+          } else if (gun === 'submachine_gun') {
+            const off = (Math.random() - 0.5) * 0.08;
+            const d = aimDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), off);
+            this.fireAgentOrb(agent, origin, d, 1.25, 0.48, { radius: 0.13, color: 0x00ffff, life: 1.2 });
+          } else if (gun === 'grenade_gun') {
+            this.fireAgentOrb(agent, origin, aimDir, 0.88, 1.05, { radius: 0.24, color: 0xff4500, isExplosive: true, life: 1.8 });
+          } else {
+            // 突撃銃 / シューター
+            const burstCount = gun === 'assault_rifle' ? 3 : (lv >= 1.6 ? 5 : 3);
+            for (let i = 0; i < burstCount; i++) {
+              setTimeout(() => {
+                if (agent.hp > 0) {
+                  this.fireAgentOrb(agent, origin, aimDir, 1.25, 0.56, { radius: 0.14, color: agent.color, life: 1.4 });
+                }
+              }, i * 48);
+            }
           }
-        });
+        };
+
+        if (isGun) {
+          const yaw = agent.root.rotation.y;
+          const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).normalize();
+          const muzzle = agent.root.position.clone().add(new THREE.Vector3(0, 1.42, 0)).addScaledVector(forward, 0.65);
+          this.world.spawnHitSpark(muzzle, 0x38bdf8, 4);
+          fireGunNow(muzzle);
+        } else {
+          this.chargeAndFireAgentCube(agent, agent.color, fireGunNow);
+        }
       }
     }
   }
