@@ -695,7 +695,7 @@ export class Player {
         this.addCameraShake(0.03, 0.03);
         const spread = (Math.random() - 0.5) * (this.zoomLevel > 0 ? 0.03 : 0.065);
         this.fireProjectile(spread, Math.round(gDmg * 0.42), 0x00ffff, {
-          projRadius: 0.12, speedOverride: 1.65 * dSpd, maxDist: 30, attackCategory: 'ranged'
+          projRadius: 0.12, speedOverride: 1.65 * gSpd, maxDist: 30, attackCategory: 'ranged'
         });
       } else if (id === 'shotgun') {
         // 散弾銃（ショットガン）：8発同時拡散・対シールド破壊1.8倍
@@ -703,7 +703,7 @@ export class Player {
         for (let i = 0; i < 8; i++) {
           const spread = ((i - 3.5) / 3.5) * (this.zoomLevel > 0 ? 0.08 : 0.14) + (Math.random() - 0.5) * 0.03;
           this.fireProjectile(spread, Math.round(gDmg * 0.28), 0xfacc15, {
-            projRadius: 0.11, speedOverride: 1.85 * dSpd, maxDist: 18,
+            projRadius: 0.11, speedOverride: 1.85 * gSpd, maxDist: 18,
             shieldBreakMult: 1.8, wallDmgMult: 1.5, attackCategory: 'ranged'
           });
         }
@@ -712,7 +712,7 @@ export class Player {
         this.addCameraShake(0.07, 0.05);
         const spread = (Math.random() - 0.5) * (this.zoomLevel > 0 ? 0.008 : 0.02);
         this.fireProjectile(spread, Math.round(gDmg * 0.92), 0xf97316, {
-          projRadius: 0.14, speedOverride: 2.35 * dSpd, maxDist: 32, wallDmgMult: 1.4, attackCategory: 'ranged'
+          projRadius: 0.14, speedOverride: 2.35 * gSpd, maxDist: 32, wallDmgMult: 1.4, attackCategory: 'ranged'
         });
       } else if (id === 'grenade_gun') {
         // 擲弾銃（グレネード）：放物線爆発弾（半径4.5m）
