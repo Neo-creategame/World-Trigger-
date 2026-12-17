@@ -640,13 +640,13 @@ export class Player {
       this.camera.getWorldDirection(camDir);
       const muzzle = this.root.position.clone().add(new THREE.Vector3(0, 1.45, 0));
       this.world.spawnHitSpark(muzzle, 0xf8fafc, 8);
-      this.enemyManager.spawnSnipeTrail(muzzle, muzzle.clone().addScaledVector(camDir, 95));
+      this.enemyManager.spawnSnipeTrail(muzzle, muzzle.clone().addScaledVector(camDir, finalDist));
 
       const zoomBonus = this.zoomLevel > 0 ? 1.25 : 1.0;
       this.fireProjectile(0, Math.round(dmg * 2.45 * zoomBonus), 0x00ffff, {
         projRadius: 0.16,
-        speedOverride: 2.6,
-        maxDist: 95,
+        speedOverride: finalSpeed,
+        maxDist: finalDist,
         wallDmgMult: 2.2,
         penetration: 2,
         attackCategory: 'ranged'
@@ -694,7 +694,7 @@ export class Player {
             if (this.trion <= 0) return;
             const spread = (Math.random() - 0.5) * (this.zoomLevel > 0 ? 0.015 : 0.035);
             this.fireProjectile(spread, Math.round(gDmg * 0.46), 0x38bdf8, {
-              projRadius: 0.13, speedOverride: 1.75 * gSpd, maxDist: 42, attackCategory: 'ranged'
+              projRadius: 0.13, speedOverride: 1.75 * gSpd, maxDist: 42 * gRng, attackCategory: 'ranged'
             });
           }, i * 42);
         }
@@ -703,7 +703,7 @@ export class Player {
         this.addCameraShake(0.03, 0.03);
         const spread = (Math.random() - 0.5) * (this.zoomLevel > 0 ? 0.03 : 0.065);
         this.fireProjectile(spread, Math.round(gDmg * 0.42), 0x00ffff, {
-          projRadius: 0.12, speedOverride: 1.65 * gSpd, maxDist: 30, attackCategory: 'ranged'
+          projRadius: 0.12, speedOverride: 1.65 * gSpd, maxDist: 30 * gRng, attackCategory: 'ranged'
         });
       } else if (id === 'shotgun') {
         // 散弾銃（ショットガン）：8発同時拡散・対シールド破壊1.8倍
@@ -711,7 +711,7 @@ export class Player {
         for (let i = 0; i < 8; i++) {
           const spread = ((i - 3.5) / 3.5) * (this.zoomLevel > 0 ? 0.08 : 0.14) + (Math.random() - 0.5) * 0.03;
           this.fireProjectile(spread, Math.round(gDmg * 0.28), 0xfacc15, {
-            projRadius: 0.11, speedOverride: 1.85 * gSpd, maxDist: 18,
+            projRadius: 0.11, speedOverride: 1.85 * gSpd, maxDist: 18 * gRng,
             shieldBreakMult: 1.8, wallDmgMult: 1.5, attackCategory: 'ranged'
           });
         }
@@ -720,14 +720,14 @@ export class Player {
         this.addCameraShake(0.07, 0.05);
         const spread = (Math.random() - 0.5) * (this.zoomLevel > 0 ? 0.008 : 0.02);
         this.fireProjectile(spread, Math.round(gDmg * 0.92), 0xf97316, {
-          projRadius: 0.14, speedOverride: 2.35 * gSpd, maxDist: 32, wallDmgMult: 1.4, attackCategory: 'ranged'
+          projRadius: 0.14, speedOverride: 2.35 * gSpd, maxDist: 32 * gRng, wallDmgMult: 1.4, attackCategory: 'ranged'
         });
       } else if (id === 'grenade_gun') {
         // 擲弾銃（グレネード）：放物線爆発弾（半径4.5m）
         this.addCameraShake(0.12, 0.09);
         this.fireProjectile(0, Math.round(gDmg * 1.15), 0xff4500, {
           projRadius: 0.22, speedOverride: 1.15, isMeteoraBomb: true,
-          blastRadius: 4.5, maxDist: 38, attackCategory: 'ranged'
+          blastRadius: 4.5, maxDist: 38 * gRng, attackCategory: 'ranged'
         });
       }
     } else {
@@ -1247,14 +1247,13 @@ export class Player {
       let hitTarget = false;
 
       for (const enemy of [...this.enemyManager.enemies]) {
-        shieldBreakMult: p.shieldBreakMult || 1.0
         if (p.hitSet.has(enemy) || enemy.teamId === 0) continue;
         const hitR = 0.85 * enemy.scale;
         if (Math.hypot(p.mesh.position.x - enemy.root.position.x, p.mesh.position.z - enemy.root.position.z) < hitR &&
             p.mesh.position.y >= 0 && p.mesh.position.y <= 2.3 * enemy.scale) {
           p.hitSet.add(enemy);
           this.enemyManager.damageEnemy(enemy, p.dmg, {
-            color: p.color, attackCategory: p.attackCategory, ignoreShield: !!p.ignoreShield, playerPos: this.root.position, playerRef: this
+            color: p.color, attackCategory: p.attackCategory, ignoreShield: !!p.ignoreShield, playerPos: this.root.position, playerRef: this, shieldBreakMult: p.shieldBreakMult || 1.0
           });
           state.exsGauge = Math.min(EXS_GAUGE_MAX, state.exsGauge + 6);
           if (!p.pierce) { hitTarget = true; break; }
