@@ -328,6 +328,14 @@ export class Player {
       }
     });
 
+    window.addEventListener('mousemove', (e) => {
+      if (!this.isUiOpen() && document.pointerLockElement === document.body) {
+        const sensScale = [1.0, 0.55, 0.32, 0.20][this.zoomLevel] || 1.0;
+        this.yaw -= e.movementX * 0.0025 * sensScale;
+        this.pitch += e.movementY * 0.0022 * sensScale;
+        this.pitch = Math.max(-0.35, Math.min(1.15, this.pitch));
+      }
+    });
     window.addEventListener('keyup', (e) => { this.keys[e.code] = false; });
 
     window.addEventListener('mousedown', (e) => {
