@@ -686,7 +686,7 @@ export class Player {
             if (this.trion <= 0) return;
             const spread = (Math.random() - 0.5) * (this.zoomLevel > 0 ? 0.015 : 0.035);
             this.fireProjectile(spread, Math.round(gDmg * 0.46), 0x38bdf8, {
-              projRadius: 0.13, speedOverride: 1.75 * dSpd, maxDist: 42, attackCategory: 'ranged'
+              projRadius: 0.13, speedOverride: 1.75 * gSpd, maxDist: 42, attackCategory: 'ranged'
             });
           }, i * 42);
         }
