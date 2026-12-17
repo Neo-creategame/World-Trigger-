@@ -34,6 +34,7 @@ export class Player {
     this.radarUntil = 0;
     this.radarAtkMult = 1.0;
     this.shieldBubbleMesh = null;
+    this.isMouseDown = false;
 
     this.root = new THREE.Group();
     this.root.position.set(0, 0, 6);
@@ -329,24 +330,23 @@ export class Player {
 
     window.addEventListener('keyup', (e) => { this.keys[e.code] = false; });
 
-    window.addEventListener('mousemove', (e) => {
-      if (!this.isUiOpen() && document.pointerLockElement === document.body) {
-        const sensScale = [1.0, 0.55, 0.32, 0.20][this.zoomLevel] || 1.0;
-        this.yaw -= e.movementX * 0.0025 * sensScale;
-        this.pitch += e.movementY * 0.0022 * sensScale;
-        this.pitch = Math.max(-0.35, Math.min(1.15, this.pitch));
+    window.addEventListener('mousedown', (e) => {
+      if (e.button === 0 && !this.isUiOpen() && document.pointerLockElement === document.body) {
+        this.isMouseDown = true;
+        this.triggerAttack();
       }
     });
 
-    window.addEventListener('mousedown', (e) => {
-      if (this.isUiOpen() || document.pointerLockElement !== document.body) return;
-      if (this.isSpectating) {
-        if (e.button === 0) this.cycleSpectateTarget(1);
-        if (e.button === 2) this.cycleSpectateTarget(-1);
-        return;
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) {
+        this.isMouseDown = false;
       }
-      if (e.button === 0) this.triggerAttack();
-      if (e.button === 2) this.triggerQSkill();
+    });
+
+    // ポインターロックが外れた時やウィンドウから出た時に押しっぱなしを防ぐ
+    window.addEventListener('blur', () => { this.isMouseDown = false; });
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement !== document.body) this.isMouseDown = false;
     });
 
     window.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1401,6 +1401,9 @@ export class Player {
       this.updateProjectiles();
       this.updateCamera(dt);
       return;
+    }
+    if (this.isMouseDown && !this.isUiOpen() && document.pointerLockElement === document.body) {
+      this.triggerAttack();
     }
     const now = performance.now();
     if (this.model) this.model.visible = this.zoomLevel === 0;
