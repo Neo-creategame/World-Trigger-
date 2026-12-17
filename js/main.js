@@ -8,7 +8,7 @@ import {
   state, SAVE, PLAYER, maxTrion, atkTotal, saveGame, TRIGGER_SLOTS, SQUAD_MEMBERS,
 } from './save.js';
 import { RANK_CLASSES } from './data.js';
-import { ensureRankSeason } from './save.js';
+import { ensureRankSeason, getGunTuning, setGunTuning, getGunTuningMultipliers,  } from './save.js';
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b0d12);
@@ -541,6 +541,117 @@ window.addEventListener('keydown', (e) => {
       modal.classList.add('hidden');
     } else {
       openRankSeasonModal();
+    }
+  }
+});
+// js/main.js に追加：銃トリガーカスタム調整モーダル
+function openGunTuningModal() {
+  if (currentFloor !== 0) {
+    showToast('⚠️ 銃トリガーの調整はボーダー本部基地（0F）でのみ可能です');
+    return;
+  }
+  if (document.pointerLockElement) document.exitPointerLock();
+
+  let modal = document.getElementById('gun-tuning-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'gun-tuning-modal';
+    modal.style.cssText = `
+      position:fixed; inset:0; background:rgba(9,14,26,0.88); z-index:9999;
+      display:flex; align-items:center; justify-content:center; font-family:sans-serif; color:#e2e8f0;
+    `;
+    document.body.appendChild(modal);
+  }
+
+  const tunableWeapons = [
+    { id: 'egret', name: '🎯 イーグレット（狙撃銃）' },
+    { id: 'assault_rifle', name: '🔫 突撃銃（アサルトライフル）' },
+    { id: 'submachine_gun', name: '🔫 短機関銃（SMG）' },
+    { id: 'shotgun', name: '🔫 散弾銃（ショットガン）' },
+    { id: 'handgun', name: '🔫 拳銃（マグナム）' },
+    { id: 'grenade_gun', name: '💥 擲弾銃（グレネード）' }
+  ];
+
+  const rowsHtml = tunableWeapons.map((w) => {
+    const cur = getGunTuning(w.id);
+    const mult = getGunTuningMultipliers(w.id);
+    const biasLabel = cur.powerBias === 0
+      ? '標準バランス (威力100% / 弾速100%)'
+      : (cur.powerBias > 0
+        ? `威力特化 +${cur.powerBias} (威力${Math.round(mult.dmgMult * 100)}% / 弾速${Math.round(mult.speedMult * 100)}%)`
+        : `弾速特化 ${cur.powerBias} (弾速${Math.round(mult.speedMult * 100)}% / 威力${Math.round(mult.dmgMult * 100)}%)`);
+
+    return `
+      <div style="background:#1e293b; border:1px solid #334155; border-radius:8px; padding:12px 14px; margin-bottom:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <strong style="color:#38bdf8; font-size:14px;">${w.name}</strong>
+          <select data-scope-id="${w.id}" style="background:#0f172a; color:#fff; border:1px solid #475569; border-radius:4px; padding:4px 8px; font-size:13px;">
+            <option value="none" ${cur.scope === 'none' ? 'selected' : ''}>スコープなし (1.0x)</option>
+            <option value="2x" ${cur.scope === '2x' ? 'selected' : ''}>固定 2.0倍スコープ</option>
+            <option value="4x" ${cur.scope === '4x' ? 'selected' : ''}>固定 4.0倍スコープ</option>
+            <option value="6x" ${cur.scope === '6x' ? 'selected' : ''}>固定 6.0倍スコープ</option>
+            <option value="variable" ${cur.scope === 'variable' ? 'selected' : ''}>可変スコープ (2→4→6倍)</option>
+          </select>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px; font-size:12px;">
+          <span style="color:#60a5fa; white-space:nowrap;">⚡弾速</span>
+          <input type="range" min="-3" max="3" step="1" value="${cur.powerBias}" data-bias-id="${w.id}" style="flex:1; accent-color:#38bdf8;">
+          <span style="color:#f87171; white-space:nowrap;">🔥威力</span>
+        </div>
+        <div id="bias-label-${w.id}" style="text-align:right; font-size:12px; color:#facc15; margin-top:4px;">${biasLabel}</div>
+      </div>
+    `;
+  }).join('');
+
+  modal.innerHTML = `
+    <div style="background:#0f172a; border:2px solid #38bdf8; border-radius:12px; padding:22px 26px; width:540px; max-width:94vw; max-height:88vh; overflow-y:auto; box-shadow:0 0 30px rgba(56,189,248,0.35);">
+      <h2 style="margin:0 0 6px; color:#38bdf8; font-size:19px;">🔧 ボーダー開発室：銃・狙撃トリガー調整</h2>
+      <p style="margin:0 0 14px; font-size:12px; color:#94a3b8;">出撃前に各銃のスコープ倍率と「弾速 ⇔ 威力」の出力配分をカスタマイズできます。</p>
+      ${rowsHtml}
+      <div style="text-align:right; margin-top:12px;">
+        <button id="btn-close-gun-tuning" style="padding:9px 22px; background:#0284c7; color:#fff; font-weight:bold; border:none; border-radius:6px; cursor:pointer;">調整完了</button>
+      </div>
+    </div>
+  `;
+  modal.style.display = 'flex';
+
+  modal.querySelectorAll('select[data-scope-id]').forEach((sel) => {
+    sel.addEventListener('change', (e) => {
+      setGunTuning(e.target.dataset.scopeId, { scope: e.target.value });
+      showToast('🎯 スコープ設定を保存しました');
+    });
+  });
+
+  modal.querySelectorAll('input[data-bias-id]').forEach((inp) => {
+    inp.addEventListener('input', (e) => {
+      const id = e.target.dataset.biasId;
+      const val = parseInt(e.target.value, 10);
+      setGunTuning(id, { powerBias: val });
+      const mult = getGunTuningMultipliers(id);
+      const lbl = document.getElementById(`bias-label-${id}`);
+      if (lbl) {
+        lbl.textContent = val === 0
+          ? '標準バランス (威力100% / 弾速100%)'
+          : (val > 0
+            ? `威力特化 +${val} (威力${Math.round(mult.dmgMult * 100)}% / 弾速${Math.round(mult.speedMult * 100)}%)`
+            : `弾速特化 ${val} (弾速${Math.round(mult.speedMult * 100)}% / 威力${Math.round(mult.dmgMult * 100)}%)`);
+      }
+    });
+  });
+
+  document.getElementById('btn-close-gun-tuning').onclick = () => {
+    modal.style.display = 'none';
+  };
+}
+
+// 基地（0F）で G キーを押すと銃トリガー調整画面を開く
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyG' && currentFloor === 0) {
+    const modal = document.getElementById('gun-tuning-modal');
+    if (modal && modal.style.display === 'flex') {
+      modal.style.display = 'none';
+    } else {
+      openGunTuningModal();
     }
   }
 });
