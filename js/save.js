@@ -115,9 +115,9 @@ export function saveGame() {
       squadMembers: SQUAD_MEMBERS.map((m) => ({
         ...m,
         slots: { ...m.slots }
-      }))
+      })),
       rankSeason: state.rankSeason, // ← 追加
-      gunTuning: state.gunTuning
+      gunTuning: state.gunTuning,
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(data));
     return true;
