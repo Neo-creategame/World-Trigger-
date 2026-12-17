@@ -116,6 +116,8 @@ export function saveGame() {
         ...m,
         slots: { ...m.slots }
       }))
+      rankSeason: state.rankSeason, // ← 追加
+      gunTuning: state.gunTuning
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(data));
     return true;
@@ -158,6 +160,8 @@ export function loadGame() {
       });
     }
     if (data.exsGauge != null) state.exsGauge = data.exsGauge;
+    if (data.rankSeason) state.rankSeason = data.rankSeason; // ← 追加
+    if (data.gunTuning) state.gunTuning = data.gunTuning;
     return true;
   } catch (e) {
     console.error('ロード失敗:', e);
