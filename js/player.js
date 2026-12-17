@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { EXS_GAUGE_MAX, TRIGGER_LIST } from './data.js';
-import { state, maxTrion, atkTotal, TRIGGER_SLOTS } from './save.js';
+import { state, maxTrion, atkTotal, TRIGGER_SLOTS, getGunTuningMultipliers, } from './save.js';
 
 const PLAYER_HEIGHT = 2.2;
 const PLAYER_RADIUS = 0.45;
@@ -303,14 +303,24 @@ export class Player {
       if (e.code === 'Digit3') this.triggerOptSlot(2);
       if (e.code === 'KeyC') {
         const normId = TRIGGER_SLOTS.normal || 'kogetsu';
-        const isGun = !!(TRIGGER_LIST[normId] && TRIGGER_LIST[normId].isGun);
-        if (normId === 'egret') {
-          this.zoomLevel = (this.zoomLevel + 1) % 4;
-          const labels = ['解除', '2.0倍', '4.0倍', '6.0倍'];
-          this.onToast(`🎯 スコープ倍率: ${labels[this.zoomLevel]}`);
-        } else if (isGun) {
-          this.zoomLevel = this.zoomLevel === 0 ? 1 : 0; // 1 = 2.0倍照準固定
-          this.onToast(this.zoomLevel > 0 ? '🎯 ガンサイト照準（2.0倍）' : '🎯 照準解除');
+        const tr = TRIGGER_LIST[normId];
+        const isScopedWeapon = normId === 'egret' || !!(tr && tr.isGun);
+
+        if (isScopedWeapon) {
+          const tune = getGunTuningMultipliers(normId);
+          if (tune.scope === 'none') {
+            this.zoomLevel = 0;
+            this.onToast('⚠️ この武器は「スコープなし」に設定されています（基地で[G]変更可）');
+          } else if (tune.scope === 'variable') {
+            this.zoomLevel = (this.zoomLevel + 1) % 4;
+            const labels = ['解除', '2.0倍', '4.0倍', '6.0倍'];
+            this.onToast(`🎯 可変スコープ: ${labels[this.zoomLevel]}`);
+          } else {
+            const fixedMap = { '2x': 1, '4x': 2, '6x': 3 };
+            const targetLv = fixedMap[tune.scope] || 1;
+            this.zoomLevel = this.zoomLevel === 0 ? targetLv : 0;
+            this.onToast(this.zoomLevel > 0 ? `🎯 スコープ照準（${tune.scope.replace('x', '.0倍')}）` : '🎯 照準解除');
+          }
         } else {
           this.triggerCompositeShot();
         }
@@ -609,6 +619,10 @@ export class Player {
     this.model.rotation.y = this.yaw;
     
     if (id === 'egret') {
+      const tune = getGunTuningMultipliers('egret');
+      const finalDmg = Math.round(dmg * 1.85 * tune.dmgMult);
+      const finalSpeed = 2.45 * tune.speedMult;
+      const finalDist = Math.round(95 * tune.rangeMult);
       if (this.bagwormActive) {
         this.toggleBagworm(true);
         this.onToast('🧥 狙撃発砲によりバッグワーム解除（位置露出）');
@@ -657,6 +671,10 @@ export class Player {
       this.spawnSlashArc(reach, 0x00ffff, 0.85);
       this.performMeleeHit(reach, Math.round(dmg * (isThird ? 1.15 : 0.78)), 0x00ffff, false, isThird, 0, 0, 'melee');
     } else if (tr.isGun) {
+      const tune = getGunTuningMultipliers(id);
+      const gDmg = Math.round(dmg * tune.dmgMult);
+      const gSpd = tune.speedMult;
+      const gRng = tune.rangeMult;
       const muzzle = this.root.position.clone().add(new THREE.Vector3(0, 1.42, 0));
       this.world.spawnHitSpark(muzzle, 0x38bdf8, 4);
 
@@ -667,8 +685,8 @@ export class Player {
           setTimeout(() => {
             if (this.trion <= 0) return;
             const spread = (Math.random() - 0.5) * (this.zoomLevel > 0 ? 0.015 : 0.035);
-            this.fireProjectile(spread, Math.round(dmg * 0.46), 0x38bdf8, {
-              projRadius: 0.13, speedOverride: 1.75, maxDist: 42, attackCategory: 'ranged'
+            this.fireProjectile(spread, Math.round(gDmg * 0.46), 0x38bdf8, {
+              projRadius: 0.13, speedOverride: 1.75 * dSpd, maxDist: 42, attackCategory: 'ranged'
             });
           }, i * 42);
         }
@@ -676,16 +694,16 @@ export class Player {
         // 短機関銃（SMG）：超連射・軽量弾
         this.addCameraShake(0.03, 0.03);
         const spread = (Math.random() - 0.5) * (this.zoomLevel > 0 ? 0.03 : 0.065);
-        this.fireProjectile(spread, Math.round(dmg * 0.42), 0x00ffff, {
-          projRadius: 0.12, speedOverride: 1.65, maxDist: 30, attackCategory: 'ranged'
+        this.fireProjectile(spread, Math.round(gDmg * 0.42), 0x00ffff, {
+          projRadius: 0.12, speedOverride: 1.65 * dSpd, maxDist: 30, attackCategory: 'ranged'
         });
       } else if (id === 'shotgun') {
         // 散弾銃（ショットガン）：8発同時拡散・対シールド破壊1.8倍
         this.addCameraShake(0.14, 0.10);
         for (let i = 0; i < 8; i++) {
           const spread = ((i - 3.5) / 3.5) * (this.zoomLevel > 0 ? 0.08 : 0.14) + (Math.random() - 0.5) * 0.03;
-          this.fireProjectile(spread, Math.round(dmg * 0.28), 0xfacc15, {
-            projRadius: 0.11, speedOverride: 1.85, maxDist: 18,
+          this.fireProjectile(spread, Math.round(gDmg * 0.28), 0xfacc15, {
+            projRadius: 0.11, speedOverride: 1.85 * dSpd, maxDist: 18,
             shieldBreakMult: 1.8, wallDmgMult: 1.5, attackCategory: 'ranged'
           });
         }
@@ -693,13 +711,13 @@ export class Player {
         // 拳銃（マグナム）：早撃ち特化・超高速単発弾
         this.addCameraShake(0.07, 0.05);
         const spread = (Math.random() - 0.5) * (this.zoomLevel > 0 ? 0.008 : 0.02);
-        this.fireProjectile(spread, Math.round(dmg * 0.92), 0xf97316, {
-          projRadius: 0.14, speedOverride: 2.35, maxDist: 32, wallDmgMult: 1.4, attackCategory: 'ranged'
+        this.fireProjectile(spread, Math.round(gDmg * 0.92), 0xf97316, {
+          projRadius: 0.14, speedOverride: 2.35 * dSpd, maxDist: 32, wallDmgMult: 1.4, attackCategory: 'ranged'
         });
       } else if (id === 'grenade_gun') {
         // 擲弾銃（グレネード）：放物線爆発弾（半径4.5m）
         this.addCameraShake(0.12, 0.09);
-        this.fireProjectile(0, Math.round(dmg * 1.15), 0xff4500, {
+        this.fireProjectile(0, Math.round(gDmg * 1.15), 0xff4500, {
           projRadius: 0.22, speedOverride: 1.15, isMeteoraBomb: true,
           blastRadius: 4.5, maxDist: 38, attackCategory: 'ranged'
         });
