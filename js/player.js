@@ -112,6 +112,71 @@ export class Player {
       emissive: 0x48bb78,
       emissiveIntensity: 0.55
     });
+    // 近接ブレード用グラデーションテクスチャ（64×64）
+    const createBladeTex = (tipHex = '#38bdf8') => {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 64;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 64, 0, 0);
+      g.addColorStop(0, '#334155');
+      g.addColorStop(0.45, '#94a3b8');
+      g.addColorStop(1, tipHex);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 64);
+      return new THREE.CanvasTexture(c);
+    };
+
+// 銃器用マット金属＋発光ラインテクスチャ（64×64）
+    const createGunTex = (accentHex = '#00ffff') => {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 64;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, 64, 64);
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(4, 4, 56, 56);
+      ctx.fillStyle = accentHex;
+      ctx.fillRect(8, 28, 48, 4);
+      return new THREE.CanvasTexture(c);
+    };
+
+// 弧月/スコーピオンの刃に適用＋柄・鍔の小パーツを追加
+    this.bladeMesh.material = new THREE.MeshStandardMaterial({
+      map: createBladeTex('#38bdf8'),
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.4,
+      metalness: 0.7,
+      roughness: 0.25
+    });
+    const hilt = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.28, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a })
+    );
+    hilt.position.set(0, -0.55, 0);
+    this.bladeMesh.add(hilt);
+
+    const guard = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.05, 0.18),
+      new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.8 })
+    );
+    guard.position.set(0, -0.4, 0);
+    this.bladeMesh.add(guard);
+
+// 銃器メッシュがある場合、テクスチャ＋マガジン（箱）を追加
+    if (this.gunMesh) {
+      this.gunMesh.material = new THREE.MeshStandardMaterial({
+        map: createGunTex('#00ffff'),
+        metalness: 0.6,
+        roughness: 0.35
+      });
+      const mag = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.22, 0.12),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b })
+      );
+      mag.position.set(0, -0.16, 0.06);
+      this.gunMesh.add(mag);
+    }
     this.bladeMesh = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.45, 0.16), this.bladeMat);
     this.bladeMesh.position.set(0, 0.65, -0.2);
     this.bladeMesh.rotation.x = -0.35;
