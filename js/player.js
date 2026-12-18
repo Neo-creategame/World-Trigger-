@@ -107,12 +107,7 @@ export class Player {
     this.swordPivot.position.set(0.5, 1.1, -0.1);
     this.model.add(this.swordPivot);
 
-    this.bladeMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: 0x48bb78,
-      emissiveIntensity: 0.55
-    });
-    // 近接ブレード用グラデーションテクスチャ（64×64）
+    // 1. まずテクスチャ生成ヘルパーを定義
     const createBladeTex = (tipHex = '#38bdf8') => {
       const c = document.createElement('canvas');
       c.width = 64; c.height = 64;
@@ -126,7 +121,6 @@ export class Player {
       return new THREE.CanvasTexture(c);
     };
 
-// 銃器用マット金属＋発光ラインテクスチャ（64×64）
     const createGunTex = (accentHex = '#00ffff') => {
       const c = document.createElement('canvas');
       c.width = 64; c.height = 64;
@@ -141,14 +135,21 @@ export class Player {
       return new THREE.CanvasTexture(c);
     };
 
-// 弧月/スコーピオンの刃に適用＋柄・鍔の小パーツを追加
-    this.bladeMesh.material = new THREE.MeshStandardMaterial({
+    // 2. マテリアルとブレードメッシュを作成（this.bladeMat にテクスチャをセット）
+    this.bladeMat = new THREE.MeshStandardMaterial({
       map: createBladeTex('#38bdf8'),
-      emissive: 0x0ea5e9,
-      emissiveIntensity: 0.4,
+      color: 0xffffff,
+      emissive: 0x48bb78,
+      emissiveIntensity: 0.55,
       metalness: 0.7,
       roughness: 0.25
     });
+    this.bladeMesh = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.45, 0.16), this.bladeMat);
+    this.bladeMesh.position.set(0, 0.65, -0.2);
+    this.bladeMesh.rotation.x = -0.35;
+    this.swordPivot.add(this.bladeMesh);
+
+    // 3. 作成後に柄・鍔の小パーツを追加
     const hilt = new THREE.Mesh(
       new THREE.BoxGeometry(0.14, 0.28, 0.14),
       new THREE.MeshStandardMaterial({ color: 0x0f172a })
@@ -163,25 +164,7 @@ export class Player {
     guard.position.set(0, -0.4, 0);
     this.bladeMesh.add(guard);
 
-// 銃器メッシュがある場合、テクスチャ＋マガジン（箱）を追加
-    if (this.gunMesh) {
-      this.gunMesh.material = new THREE.MeshStandardMaterial({
-        map: createGunTex('#00ffff'),
-        metalness: 0.6,
-        roughness: 0.35
-      });
-      const mag = new THREE.Mesh(
-        new THREE.BoxGeometry(0.08, 0.22, 0.12),
-        new THREE.MeshStandardMaterial({ color: 0x1e293b })
-      );
-      mag.position.set(0, -0.16, 0.06);
-      this.gunMesh.add(mag);
-    }
-    this.bladeMesh = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.45, 0.16), this.bladeMat);
-    this.bladeMesh.position.set(0, 0.65, -0.2);
-    this.bladeMesh.rotation.x = -0.35;
-    this.swordPivot.add(this.bladeMesh);
-    // スナイパーライフル（イーグレット用）
+    // 4. スナイパーライフル（イーグレット用）
     this.rifleMesh = new THREE.Mesh(
       new THREE.BoxGeometry(0.1, 0.14, 1.85),
       new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x0ea5e9, emissiveIntensity: 0.45 })
@@ -189,13 +172,28 @@ export class Player {
     this.rifleMesh.position.set(0.35, 1.35, -0.75);
     this.rifleMesh.visible = false;
     this.model.add(this.rifleMesh);
+
+    // 5. 銃器メッシュを作成してからテクスチャとマガジンを追加
     this.gunMesh = new THREE.Mesh(
       new THREE.BoxGeometry(0.11, 0.16, 0.95),
-      new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x38bdf8, emissiveIntensity: 0.45 })
+      new THREE.MeshStandardMaterial({
+        map: createGunTex('#00ffff'),
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.25,
+        metalness: 0.6,
+        roughness: 0.35
+      })
     );
     this.gunMesh.position.set(0.36, 1.32, -0.55);
     this.gunMesh.visible = false;
     this.model.add(this.gunMesh);
+
+    const mag = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.22, 0.12),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b })
+    );
+    mag.position.set(0, -0.16, 0.06);
+    this.gunMesh.add(mag);
 
     // 集中シールド（原作準拠の正六角形エネルギーパネル＋発光フレーム）
     this.focusedShieldMesh = new THREE.Group();
