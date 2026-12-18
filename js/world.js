@@ -385,6 +385,8 @@ createContainerTexture(baseHex = '#b45309') {
       layout = this.buildResidentialAArena(floor);
     } else if (floor % 2 === 0) {
       layout = this.buildResidentialArena(floor);
+    } else if (mapOverride === 'mall') {
+      layout = this.buildMallArena(floor);
     } else {
       layout = this.buildCityArena(floor);
     }
@@ -1341,6 +1343,22 @@ createContainerTexture(baseHex = '#b45309') {
         this.addDestructibleWallGrid(x, floorH + 0.4, z, 2.8, 1.4, 1.4, 25);
       }
     }
+  this.createPortal(0, 1.8, -52, true);
+    const playerStart = new THREE.Vector3(0, 0, 50);
+    const candidateSpawns = [
+      new THREE.Vector3(0, 0, -48),
+      new THREE.Vector3(-56, 0, -30),
+      new THREE.Vector3(56, 0, -30),
+      new THREE.Vector3(-40, 6.9, 0),
+      new THREE.Vector3(40, 6.9, 0),
+      new THREE.Vector3(0, 6.9, -40)
+    ];
+    return {
+      playerStart,
+      rivalStart: candidateSpawns[0].clone(),
+      spawnPos: playerStart,
+      enemySpawns: candidateSpawns
+    };
   }
 
   buildSwitchbackStaircase(cx, cz, baseY, floorH, stairMat, railMat) {
