@@ -219,47 +219,105 @@ export class World {
     return tex;
   }
 
-  createModernPanelTexture(bg, line, accent) {
+  createModernPanelTexture() {
     const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
+    c.width = 256; c.height = 256;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, 128, 128);
-
-    ctx.strokeStyle = line;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(2, 2, 124, 124);
+  // ベース：コンクリートグレー
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(0, 0, 256, 256);
+  // 縦横の目地
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, 252, 252);
     ctx.beginPath();
-    ctx.moveTo(0, 64);
-    ctx.lineTo(128, 64);
+    ctx.moveTo(0, 128); ctx.lineTo(256, 128);
+    ctx.moveTo(128, 0); ctx.lineTo(128, 256);
     ctx.stroke();
 
-    ctx.fillStyle = accent;
-    ctx.globalAlpha = 0.45;
-    ctx.fillRect(6, 58, 116, 4);
+  // 窓枠（暗いネイビー＋斜めハイライト）
+    const drawWin = (x, y, w, h, lit) => {
+      ctx.fillStyle = lit ? '#fef08a' : '#0f172a';
+      ctx.fillRect(x, y, w, h);
+      if (!lit) {
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
+        ctx.beginPath();
+        ctx.moveTo(x, y + h); ctx.lineTo(x + w * 0.6, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w * 0.4, y + h);
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x, y, w, h);
+    };
+    drawWin(18, 18, 92, 82, false);
+    drawWin(146, 18, 92, 82, true);
+    drawWin(18, 146, 92, 82, false);
+    drawWin(146, 146, 92, 82, false);
 
     const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     return tex;
   }
 
-  createRoadTexture(bg, line) {
+  createDestructibleWallTexture() {
     const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
+    c.width = 128; c.height = 128;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = bg;
+  // 壊せない柱より少し明るいグレー
+    ctx.fillStyle = '#64748b';
     ctx.fillRect(0, 0, 128, 128);
-    ctx.strokeStyle = line;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(1, 1, 126, 126);
+  // 薄い水色のトリオンライン（壊せる目印）
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(6, 6, 116, 116);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(6, 6); ctx.lineTo(122, 122);
+    ctx.moveTo(122, 6); ctx.lineTo(6, 122);
+    ctx.stroke();
+
     const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     return tex;
   }
+
+  createRoadTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(0, 0, 256, 256);
+  // アスファルト粒感
+    for (let i = 0; i < 600; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.12)';
+      ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+    }
+  // 薄い白破線
+    ctx.fillStyle = 'rgba(241, 245, 249, 0.55)';
+    for (let y = 0; y < 256; y += 64) {
+      ctx.fillRect(124, y + 8, 8, 32);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+}
+
+createContainerTexture(baseHex = '#b45309') {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 128, 128);
+  for (let x = 0; x < 128; x += 12) {
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.fillRect(x, 0, 4, 128);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fillRect(x + 4, 0, 2, 128);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
 
   clearDungeon() {
     this.isRiverDugMap = false;
@@ -398,6 +456,23 @@ export class World {
     this.registerWallToGrid(collider);
     return collider;
   }
+  addDestructibleGlass(x, y, z, w, h, d, hp = 18) {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    const mesh = new THREE.Mesh(geo, this.sharedMats.glassRail);
+    mesh.position.set(x, y, z);
+    this.group.add(mesh);
+
+    const block = {
+      x, y, z, w, h, d,
+      mesh,
+      destructible: true,
+      isGlass: true,
+      hp,
+      maxHp: hp
+    };
+    this.addCollider(block);
+    return block;
+  }
 
   addDestructibleProp(cx, cy, cz, w, h, d, colorHex, hp = 55) {
     const ref = this.queueInstance(
@@ -491,7 +566,7 @@ export class World {
   }
   // ---- 建物の外壁・仕切り壁を約2m×2mの破壊可能パネル単位に分割して配置 ----
   addDestructibleWallGrid(cx, cy, cz, w, h, d, hp = 65, colorHex = 0xe2e8f0) {
-    const panelTarget = 2.0;
+    const panelTarget = 2.8;
     const alongX = w >= d;
     const span = alongX ? w : d;
     const thick = alongX ? d : w;
@@ -1212,6 +1287,61 @@ export class World {
       enemySpawns: candidateSpawns
     };
   }
+  buildMallArena() {
+    const W = 160, D = 120;
+    const floorH = 6.5;
+
+  // 1. 1F床 & 外周の不壊壁（天井は中央吹き抜けのため開放）
+    this.addStaticBox(0, -0.5, 0, W, 1, D, this.sharedMats.road);
+  // 外周（壊れない骨格）
+    this.addStaticBox(0, 7, -D / 2, W, 14, 2, this.sharedMats.wall);
+    this.addStaticBox(0, 7, D / 2, W, 14, 2, this.sharedMats.wall);
+    this.addStaticBox(-W / 2, 7, 0, 2, 14, D, this.sharedMats.wall);
+    this.addStaticBox(W / 2, 7, 0, 2, 14, D, this.sharedMats.wall);
+
+  // 2. 中央アトリウム（吹き抜け広場）
+  // 中央の不壊噴水台座＆デジタルサイネージ柱
+    this.addStaticBox(0, 0.8, 0, 12, 1.6, 12, this.sharedMats.wall);
+    this.addStaticBox(0, 6.5, 0, 3.2, 13, 3.2, this.sharedMats.wall);
+
+  // 4方向のエスカレーター（既存メソッドを活用）
+    this.buildMallEscalator(-18, 0, 0, 0, floorH);
+    this.buildMallEscalator(18, 0, 0, Math.PI, floorH);
+    this.buildMallEscalator(0, 0, -18, Math.PI / 2, floorH);
+    this.buildMallEscalator(0, 0, 18, -Math.PI / 2, floorH);
+
+  // 3. 2Fフロア（左右ウイング＋奥のフードコート、中央は吹き抜け）
+    this.addStaticBox(-52, floorH, 0, 52, 0.8, D - 16, this.sharedMats.wall);
+    this.addStaticBox(52, floorH, 0, 52, 0.8, D - 16, this.sharedMats.wall);
+    this.addStaticBox(0, floorH, -40, 54, 0.8, 32, this.sharedMats.wall);
+
+  // 2F吹き抜け手すり（半透明ガラス・破壊可能）
+    this.addDestructibleGlass(-26, floorH + 1.1, 0, 0.3, 1.8, 52, 15);
+    this.addDestructibleGlass(26, floorH + 1.1, 0, 0.3, 1.8, 52, 15);
+    this.addDestructibleGlass(0, floorH + 1.1, -24, 52, 1.8, 0.3, 15);
+
+  // 4. 専門店街（左右1F：外壁は不壊、フロントは壊せる半透明ガラス）
+    for (const side of [-1, 1]) {
+      const sx = side * 52;
+      for (let z = -36; z <= 36; z += 24) {
+      // 店舗の仕切り壁（壊れない）
+        this.addStaticBox(sx, 3.2, z - 11, 22, 6.4, 1.2, this.sharedMats.wall);
+      // 店舗フロントガラス（奥が見える＋撃ち抜いて突入できる）
+        this.addDestructibleGlass(sx - side * 11, 2.2, z, 0.35, 4.2, 18, 18);
+      // 店内カウンター（破壊可能）
+        this.addDestructibleWallGrid(sx + side * 4, 0, z - 3, 1.4, 1.6, 6, 45);
+      }
+    // バックヤード通路（裏取りルート用の不壊壁）
+      this.addStaticBox(side * 68, 3.2, 0, 1.2, 6.4, 96, this.sharedMats.wall);
+    }
+
+  // 5. 2Fフードコート（壊せるテーブル・遮蔽物）
+    for (let x = -18; x <= 18; x += 9) {
+      for (let z = -48; z <= -32; z += 8) {
+        this.addDestructibleWallGrid(x, floorH + 0.4, z, 2.8, 1.4, 1.4, 25);
+      }
+    }
+  }
 
   buildSwitchbackStaircase(cx, cz, baseY, floorH, stairMat, railMat) {
     const totalW = 6.4;
@@ -1495,6 +1625,12 @@ export class World {
   damageBlock(wallObj, dmg, hitPoint) {
     if (!wallObj || !wallObj.userData || !wallObj.userData.destructible) return;
     wallObj.userData.hp -= dmg;
+    if (block.instMesh && block.instanceId !== undefined && block.maxHp > 0) {
+      const ratio = Math.max(0.2, block.hp / block.maxHp);
+      const col = new THREE.Color(0x94a3b8).multiplyScalar(0.35 + ratio * 0.65);
+      block.instMesh.setColorAt(block.instanceId, col);
+      if (block.instMesh.instanceColor) block.instMesh.instanceColor.needsUpdate = true;
+    }
     this.spawnHitSpark(hitPoint || wallObj.position, 0x38bdf8, 5);
 
     if (wallObj.userData.hp <= 0) {
