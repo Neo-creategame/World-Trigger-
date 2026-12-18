@@ -1625,12 +1625,18 @@ createContainerTexture(baseHex = '#b45309') {
   damageBlock(wallObj, dmg, hitPoint) {
     if (!wallObj || !wallObj.userData || !wallObj.userData.destructible) return;
     wallObj.userData.hp -= dmg;
-    if (block.instMesh && block.instanceId !== undefined && block.maxHp > 0) {
-      const ratio = Math.max(0.2, block.hp / block.maxHp);
-      const col = new THREE.Color(0x94a3b8).multiplyScalar(0.35 + ratio * 0.65);
-      block.instMesh.setColorAt(block.instanceId, col);
-      if (block.instMesh.instanceColor) block.instMesh.instanceColor.needsUpdate = true;
+
+    // 損傷カラー変化（HPに応じて色を暗くする）
+    if (wallObj.userData.isInstancedProxy && wallObj.userData.maxHp > 0) {
+      const data = this.pendingInstances.get(wallObj.userData.batchKey);
+      if (data && data.instMesh) {
+        const ratio = Math.max(0.2, wallObj.userData.hp / wallObj.userData.maxHp);
+        const col = new THREE.Color(0x94a3b8).multiplyScalar(0.35 + ratio * 0.65);
+        data.instMesh.setColorAt(wallObj.userData.instanceIndex, col);
+        if (data.instMesh.instanceColor) data.instMesh.instanceColor.needsUpdate = true;
+      }
     }
+
     this.spawnHitSpark(hitPoint || wallObj.position, 0x38bdf8, 5);
 
     if (wallObj.userData.hp <= 0) {
