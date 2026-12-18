@@ -459,21 +459,14 @@ createContainerTexture(baseHex = '#b45309') {
     return collider;
   }
   addDestructibleGlass(x, y, z, w, h, d, hp = 18) {
-    const geo = new THREE.BoxGeometry(w, h, d);
-    const mesh = new THREE.Mesh(geo, this.sharedMats.glassRail);
-    mesh.position.set(x, y, z);
-    this.group.add(mesh);
-
-    const block = {
-      x, y, z, w, h, d,
-      mesh,
+    const collider = this.addSolidBox(x, y, z, w, h, d, this.sharedMats.glassRail, {
       destructible: true,
       isGlass: true,
       hp,
       maxHp: hp
-    };
-    this.addCollider(block);
-    return block;
+    }, false);
+    this.destructibles.push(collider);
+    return collider;
   }
 
   addDestructibleProp(cx, cy, cz, w, h, d, colorHex, hp = 55) {
@@ -1289,73 +1282,72 @@ createContainerTexture(baseHex = '#b45309') {
       enemySpawns: candidateSpawns
     };
   }
-  buildMallArena() {
+  buildMallArena(floor = 1) {
+    this.portalLocked = true;
     const W = 160, D = 120;
     const floorH = 6.5;
 
-  // 1. 1F床 & 外周の不壊壁（天井は中央吹き抜けのため開放）
-    this.addStaticBox(0, -0.5, 0, W, 1, D, this.sharedMats.road);
-  // 外周（壊れない骨格）
-    this.addStaticBox(0, 7, -D / 2, W, 14, 2, this.sharedMats.wall);
-    this.addStaticBox(0, 7, D / 2, W, 14, 2, this.sharedMats.wall);
-    this.addStaticBox(-W / 2, 7, 0, 2, 14, D, this.sharedMats.wall);
-    this.addStaticBox(W / 2, 7, 0, 2, 14, D, this.sharedMats.wall);
+    // 1. 1F床 & 外周の不壊壁（天井は中央吹き抜けのため開放）
+    this.addSolidBox(0, -0.5, 0, W, 1, D, this.sharedMats.floor);
+    this.addSolidBox(0, 7, -D / 2, W, 14, 2, this.sharedMats.wall);
+    this.addSolidBox(0, 7, D / 2, W, 14, 2, this.sharedMats.wall);
+    this.addSolidBox(-W / 2, 7, 0, 2, 14, D, this.sharedMats.wall);
+    this.addSolidBox(W / 2, 7, 0, 2, 14, D, this.sharedMats.wall);
 
-  // 2. 中央アトリウム（吹き抜け広場）
-  // 中央の不壊噴水台座＆デジタルサイネージ柱
-    this.addStaticBox(0, 0.8, 0, 12, 1.6, 12, this.sharedMats.wall);
-    this.addStaticBox(0, 6.5, 0, 3.2, 13, 3.2, this.sharedMats.wall);
+    // 2. 中央アトリウム（吹き抜け広場）
+    this.addSolidBox(0, 0.8, 0, 12, 1.6, 12, this.sharedMats.wall);
+    this.addSolidBox(0, 6.5, 0, 3.2, 13, 3.2, this.sharedMats.wall);
 
-  // 4方向のエスカレーター（既存メソッドを活用）
-    this.buildMallEscalator(-18, 0, 0, 0, floorH);
-    this.buildMallEscalator(18, 0, 0, Math.PI, floorH);
-    this.buildMallEscalator(0, 0, -18, Math.PI / 2, floorH);
-    this.buildMallEscalator(0, 0, 18, -Math.PI / 2, floorH);
+    // 2Fへ上がるエスカレーター（既存 buildMallEscalator の引数に合わせる）
+    this.buildMallEscalator(-18, 0, 0, floorH, 10, this.sharedMats.stair, this.sharedMats.glassRail);
+    this.buildMallEscalator(18, 0, 0, floorH, 10, this.sharedMats.stair, this.sharedMats.glassRail);
 
-  // 3. 2Fフロア（左右ウイング＋奥のフードコート、中央は吹き抜け）
-    this.addStaticBox(-52, floorH, 0, 52, 0.8, D - 16, this.sharedMats.wall);
-    this.addStaticBox(52, floorH, 0, 52, 0.8, D - 16, this.sharedMats.wall);
-    this.addStaticBox(0, floorH, -40, 54, 0.8, 32, this.sharedMats.wall);
+    // 3. 2Fフロア（左右ウイング＋奥のフードコート、中央は吹き抜け）
+    this.addSolidBox(-52, floorH, 0, 52, 0.8, D - 16, this.sharedMats.floor);
+    this.addSolidBox(52, floorH, 0, 52, 0.8, D - 16, this.sharedMats.floor);
+    this.addSolidBox(0, floorH, -40, 54, 0.8, 32, this.sharedMats.floor);
 
-  // 2F吹き抜け手すり（半透明ガラス・破壊可能）
+    // 2F吹き抜け手すり（半透明ガラス・破壊可能）
     this.addDestructibleGlass(-26, floorH + 1.1, 0, 0.3, 1.8, 52, 15);
     this.addDestructibleGlass(26, floorH + 1.1, 0, 0.3, 1.8, 52, 15);
     this.addDestructibleGlass(0, floorH + 1.1, -24, 52, 1.8, 0.3, 15);
 
-  // 4. 専門店街（左右1F：外壁は不壊、フロントは壊せる半透明ガラス）
+    // 4. 専門店街（左右1F：外壁は不壊、フロントは壊せる半透明ガラス）
     for (const side of [-1, 1]) {
       const sx = side * 52;
       for (let z = -36; z <= 36; z += 24) {
-      // 店舗の仕切り壁（壊れない）
-        this.addStaticBox(sx, 3.2, z - 11, 22, 6.4, 1.2, this.sharedMats.wall);
-      // 店舗フロントガラス（奥が見える＋撃ち抜いて突入できる）
+        this.addSolidBox(sx, 3.2, z - 11, 22, 6.4, 1.2, this.sharedMats.wall);
         this.addDestructibleGlass(sx - side * 11, 2.2, z, 0.35, 4.2, 18, 18);
-      // 店内カウンター（破壊可能）
-        this.addDestructibleWallGrid(sx + side * 4, 0, z - 3, 1.4, 1.6, 6, 45);
+        this.addDestructibleWallGrid(sx + side * 4, 0.8, z - 3, 1.4, 1.6, 6, 45);
       }
-    // バックヤード通路（裏取りルート用の不壊壁）
-      this.addStaticBox(side * 68, 3.2, 0, 1.2, 6.4, 96, this.sharedMats.wall);
+      this.addSolidBox(side * 68, 3.2, 0, 1.2, 6.4, 96, this.sharedMats.wall);
     }
 
-  // 5. 2Fフードコート（壊せるテーブル・遮蔽物）
+    // 5. 2Fフードコート（壊せるテーブル・遮蔽物）
     for (let x = -18; x <= 18; x += 9) {
       for (let z = -48; z <= -32; z += 8) {
-        this.addDestructibleWallGrid(x, floorH + 0.4, z, 2.8, 1.4, 1.4, 25);
+        this.addDestructibleWallGrid(x, floorH + 0.9, z, 2.8, 1.4, 1.4, 25);
       }
     }
-  this.createPortal(0, 1.8, -52, true);
-    const playerStart = new THREE.Vector3(0, 0, 50);
+
+    this.createPortal(0, 1.8, -52, true);
+
+    const playerStart = new THREE.Vector3(0, 0, 48);
     const candidateSpawns = [
       new THREE.Vector3(0, 0, -48),
-      new THREE.Vector3(-56, 0, -30),
-      new THREE.Vector3(56, 0, -30),
-      new THREE.Vector3(-40, 6.9, 0),
-      new THREE.Vector3(40, 6.9, 0),
-      new THREE.Vector3(0, 6.9, -40)
+      new THREE.Vector3(-42, 0, -24),
+      new THREE.Vector3(42, 0, -24),
+      new THREE.Vector3(-42, 0, 24),
+      new THREE.Vector3(42, 0, 24),
+      new THREE.Vector3(-46, floorH + 0.5, -20), // 2F西ウイング
+      new THREE.Vector3(46, floorH + 0.5, -20),  // 2F東ウイング
+      new THREE.Vector3(0, floorH + 0.5, -40)    // 2Fフードコート
     ];
+    const rivalStart = candidateSpawns[(floor - 1) % candidateSpawns.length].clone();
+
     return {
       playerStart,
-      rivalStart: candidateSpawns[0].clone(),
+      rivalStart,
       spawnPos: playerStart,
       enemySpawns: candidateSpawns
     };
@@ -1845,16 +1837,18 @@ createContainerTexture(baseHex = '#b45309') {
   // 原作ランク戦風：12人全員をマップ全域にランダム分散配置するための転送座標リスト生成
   generateRandomTransferPoints(count = 12, mapId = 'industrial') {
     const isLarge = mapId === 'industrial' || mapId === 'residential_a';
-    const limit = isLarge ? 96 : 80;
+    const limit = mapId === 'mall' ? 52 : (isLarge ? 96 : 80);
     const points = [];
 
-    // 候補として各マップの屋上スナイパーポイントも混ぜる
+    // 候補として各マップの屋上・2Fポイントも混ぜる
     const rooftopCandidates = mapId === 'industrial'
       ? [new THREE.Vector3(-58, 19.5, -56), new THREE.Vector3(58, 19.5, 56), new THREE.Vector3(0, 13.0, 0)]
       : mapId === 'residential_a'
       ? [new THREE.Vector3(-64, 19.5, 54), new THREE.Vector3(64, 19.5, 54), new THREE.Vector3(64, 26.0, 88)]
       : mapId === 'residential'
       ? [new THREE.Vector3(-34, 9.2, -32), new THREE.Vector3(34, 9.2, -32)]
+      : mapId === 'mall'
+      ? [new THREE.Vector3(-46, 7.0, -20), new THREE.Vector3(46, 7.0, -20), new THREE.Vector3(0, 7.0, -40)]
       : [new THREE.Vector3(-48, 19.5, -48), new THREE.Vector3(48, 19.5, 48)];
 
     let attempts = 0;
